@@ -14,7 +14,7 @@ NSString *const DEDesignChatCredentialIdentifier = @"origami-design-chat-vercel"
 
 static NSDictionary *DEChatError(NSString *message)
 {
-  return @{@"error" : message};
+  return @ {@"error" : message};
 }
 
 static NSString *DEChatString(id value)
@@ -25,7 +25,7 @@ static NSString *DEChatString(id value)
 
 static NSDictionary *DEChatSet(NSString *identifier, NSString *port, id value)
 {
-  return @{@"op" : @"set", @"id" : identifier, @"inputs" : @{port : value}};
+  return @{@"op" : @"set", @"id" : identifier, @"inputs" : @ {port : value}};
 }
 
 static NSString *DEChatEndpoint(id value)
@@ -54,7 +54,7 @@ NSDictionary<NSString *, id> *DEDesignChatEditArguments(NSDictionary<NSString *,
       if (!prototype || !alias || [alias hasPrefix:@"$"] || [alias containsString:@"."]) {
         return DEChatError(@"Provide a prototype and an alias without a dollar sign or period.");
       }
-      NSMutableDictionary *const add = [@{@"op" : @"add", @"prototype" : prototype, @"as" : alias} mutableCopy];
+      NSMutableDictionary *const add = [@ {@"op" : @"add", @"prototype" : prototype, @"as" : alias} mutableCopy];
       if (NSString *const name = DEChatString(operation[@"name"])) {
         add[@"name"] = name;
       }
@@ -88,7 +88,7 @@ NSDictionary<NSString *, id> *DEDesignChatEditArguments(NSDictionary<NSString *,
       if (!from || !identifier || !port) {
         return DEChatError(@"connect needs from and to endpoints with id and port.");
       }
-      [translated addObject:DEChatSet(identifier, port, @{@"from" : from})];
+      [translated addObject:DEChatSet(identifier, port, @ {@"from" : from})];
     } else if ([kind isEqualToString:@"addAnimation"]) {
       NSString *const driver = DEChatEndpoint(operation[@"driver"]);
       NSDictionary *const target = DESafeDictionary(operation[@"target"]);
@@ -98,21 +98,24 @@ NSDictionary<NSString *, id> *DEDesignChatEditArguments(NSDictionary<NSString *,
       NSString *const curve = DEChatString(operation[@"curve"]);
       NSString *const type = DEChatString(operation[@"type"]);
       if (!alias || [alias hasPrefix:@"$"] || [alias containsString:@"."] || !driver || !identifier || !port ||
-          !duration || !std::isfinite(duration.doubleValue) || duration.doubleValue <= 0 ||
-          !curve || !type) {
-        return DEChatError(@"addAnimation needs an alias, driver, target, type, positive duration and a curve option label.");
+          !duration || !std::isfinite(duration.doubleValue) || duration.doubleValue <= 0 || !curve || !type) {
+        return DEChatError(
+          @"addAnimation needs an alias, driver, target, type, positive duration and a curve option label.");
       }
       NSString *const animation = [@"$" stringByAppendingString:alias];
-      [translated addObject:@{@"op" : @"add", @"prototype" : @"builtin.classicAnimation", @"type" : type, @"as" : alias}];
-      [translated addObject:@{@"op" : @"set", @"id" : animation, @"inputs" : @{
-        @"Number" : @{@"from" : driver}, @"Duration" : duration, @"Curve" : curve
-      }}];
-      [translated addObject:DEChatSet(identifier, port, @{@"from" : [animation stringByAppendingString:@".Out[0]"]})];
+      [translated
+        addObject:@ {@"op" : @"add", @"prototype" : @"builtin.classicAnimation", @"type" : type, @"as" : alias}];
+      [translated addObject:@{
+        @"op" : @"set",
+        @"id" : animation,
+        @"inputs" : @ {@"Number" : @ {@"from" : driver}, @"Duration" : duration, @"Curve" : curve}
+      }];
+      [translated addObject:DEChatSet(identifier, port, @ {@"from" : [animation stringByAppendingString:@".Out[0]"]})];
     } else {
       return DEChatError(@"Unknown operation. Use addLayer, addPatch, setProperty, connect or addAnimation.");
     }
   }
-  return @{
+  return @ {
     @"revision" : revision,
     @"description" : DEChatString(arguments[@"description"]) ?: @"AI Design Edit",
     @"operations" : translated,
@@ -140,7 +143,10 @@ DEDesignChatTool DEDesignChatDocumentTools(DEModelController *modelController)
       result[@"revision"] = @(model.revision);
       reply(result);
     } else if ([name isEqualToString:@"describe_patches"]) {
-      reply([DEMCPDescribeTool describeWithArguments:arguments patchLibrary:model.patchLibrary modelController:model docs:docs]);
+      reply([DEMCPDescribeTool describeWithArguments:arguments
+                                        patchLibrary:model.patchLibrary
+                                     modelController:model
+                                                docs:docs]);
     } else if ([name isEqualToString:@"edit_design"]) {
       NSDictionary *const translated = DEDesignChatEditArguments(arguments);
       if (translated[@"error"]) {
@@ -161,45 +167,78 @@ static NSDictionary *DEChatObject(NSDictionary *properties, NSArray *required)
 
 static NSDictionary *DEChatToolSchema(NSString *name, NSString *description, NSDictionary *parameters)
 {
-  return @{@"type" : @"function", @"function" : @{
-    @"name" : name, @"description" : description, @"parameters" : parameters,
-  }};
+  return @{
+    @"type" : @"function",
+    @"function" : @ {
+      @"name" : name,
+      @"description" : description,
+      @"parameters" : parameters,
+    }
+  };
 }
 
 static NSDictionary *DEChatOperation(NSString *name, NSDictionary *properties, NSArray *required)
 {
   NSMutableDictionary *const fields = [properties mutableCopy];
-  fields[@"op"] = @{@"type" : @"string", @"enum" : @[name]};
+  fields[@"op"] = @{@"type" : @"string", @"enum" : @[ name ]};
   return DEChatObject(fields, [required arrayByAddingObject:@"op"]);
 }
 
 static NSArray *DEChatTools(void)
 {
-  NSDictionary *const text = @{@"type" : @"string"};
+  NSDictionary *const text = @ {@"type" : @"string"};
   NSDictionary *const integer = @{@"type" : @"integer", @"minimum" : @0};
-  NSDictionary *const endpoint = DEChatObject(@{@"id" : text, @"port" : text}, @[@"id", @"port"]);
+  NSDictionary *const endpoint = DEChatObject(@ {@"id" : text, @"port" : text}, @[ @"id", @"port" ]);
   NSArray *const operations = @[
-    DEChatOperation(@"addLayer", @{@"prototype" : text, @"name" : text, @"as" : text,
-                                   @"parent" : @{@"type" : @[@"string", @"null"]}, @"index" : integer},
-                    @[@"prototype", @"as", @"parent", @"index"]),
-    DEChatOperation(@"addPatch", @{@"prototype" : text, @"name" : text, @"as" : text, @"type" : text},
-                    @[@"prototype", @"as"]),
-    DEChatOperation(@"setProperty", @{@"id" : text, @"port" : text, @"value" : @{}}, @[@"id", @"port", @"value"]),
-    DEChatOperation(@"connect", @{@"from" : endpoint, @"to" : endpoint}, @[@"from", @"to"]),
-    DEChatOperation(@"addAnimation", @{@"as" : text, @"driver" : endpoint, @"target" : endpoint, @"type" : text,
-                                       @"duration" : @{@"type" : @"number", @"exclusiveMinimum" : @0},
-                                       @"curve" : @{@"type" : @"string", @"description" : @"Curve option label, e.g. Linear"}},
-                    @[@"as", @"driver", @"target", @"type", @"duration", @"curve"])
+    DEChatOperation(
+      @"addLayer",
+      @{
+        @"prototype" : text,
+        @"name" : text,
+        @"as" : text,
+        @"parent" : @ {@"type" : @[ @"string", @"null" ]},
+        @"index" : integer
+      },
+      @[ @"prototype", @"as", @"parent", @"index" ]),
+    DEChatOperation(
+      @"addPatch", @ {@"prototype" : text, @"name" : text, @"as" : text, @"type" : text}, @[ @"prototype", @"as" ]),
+    DEChatOperation(
+      @"setProperty",
+      @{@"id" : text,
+        @"port" : text,
+        @"value" : @ {}},
+      @[ @"id", @"port", @"value" ]),
+    DEChatOperation(@"connect", @ {@"from" : endpoint, @"to" : endpoint}, @[ @"from", @"to" ]),
+    DEChatOperation(
+      @"addAnimation",
+      @{
+        @"as" : text,
+        @"driver" : endpoint,
+        @"target" : endpoint,
+        @"type" : text,
+        @"duration" : @ {@"type" : @"number", @"exclusiveMinimum" : @0},
+        @"curve" : @ {@"type" : @"string", @"description" : @"Curve option label, e.g. Linear"}
+      },
+      @[ @"as", @"driver", @"target", @"type", @"duration", @"curve" ])
   ];
   return @[
-    DEChatToolSchema(@"read_design", @"Read the active design graph, layer tree, IDs and revision.", DEChatObject(@{}, @[])),
-    DEChatToolSchema(@"describe_patches", @"Look up live Origami prototype IDs, types, ports and documentation.",
-                     DEChatObject(@{@"prototypes" : @{@"type" : @"array", @"items" : text},
-                                    @"types" : @{@"type" : @"boolean"}}, @[])),
-    DEChatToolSchema(@"edit_design", @"Apply one atomic undoable design edit with the revision from read_design.",
-                     DEChatObject(@{@"revision" : integer, @"description" : text,
-                                    @"operations" : @{@"type" : @"array", @"items" : @{@"anyOf" : operations}}},
-                                  @[@"revision", @"description", @"operations"])),
+    DEChatToolSchema(
+      @"read_design", @"Read the active design graph, layer tree, IDs and revision.", DEChatObject(@ {}, @[])),
+    DEChatToolSchema(@"describe_patches",
+                     @"Look up live Origami prototype IDs, types, ports and documentation.",
+                     DEChatObject(
+                       @{@"prototypes" : @ {@"type" : @"array", @"items" : text},
+                         @"types" : @ {@"type" : @"boolean"}},
+                       @[])),
+    DEChatToolSchema(@"edit_design",
+                     @"Apply one atomic undoable design edit with the revision from read_design.",
+                     DEChatObject(
+                       @{
+                         @"revision" : integer,
+                         @"description" : text,
+                         @"operations" : @ {@"type" : @"array", @"items" : @ {@"anyOf" : operations}}
+                       },
+                       @[ @"revision", @"description", @"operations" ])),
   ];
 }
 
@@ -220,7 +259,7 @@ static NSString *const DEChatPrompt =
 
 static NSError *DEChatFailure(NSString *message)
 {
-  return [NSError errorWithDomain:@"OrigamiDesignChat" code:1 userInfo:@{NSLocalizedDescriptionKey : message}];
+  return [NSError errorWithDomain:@"OrigamiDesignChat" code:1 userInfo:@ {NSLocalizedDescriptionKey : message}];
 }
 
 @implementation DEDesignChat {
@@ -257,17 +296,19 @@ static NSError *DEChatFailure(NSString *message)
       reply(nil, error);
       return;
     }
-    [[NSURLSession.sharedSession dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *failure) {
-      if (!failure && [response isKindOfClass:NSHTTPURLResponse.class]) {
-        NSInteger const status = ((NSHTTPURLResponse *)response).statusCode;
-        if (status < 200 || status >= 300) {
-          failure = DEChatFailure([NSString stringWithFormat:@"AI Gateway returned HTTP %ld.", (long)status]);
-        }
-      }
-      dispatch_async(dispatch_get_main_queue(), ^{
-        reply(data, failure);
-      });
-    }] resume];
+    [[NSURLSession.sharedSession
+      dataTaskWithRequest:request
+        completionHandler:^(NSData *data, NSURLResponse *response, NSError *failure) {
+          if (!failure && [response isKindOfClass:NSHTTPURLResponse.class]) {
+            NSInteger const status = ((NSHTTPURLResponse *)response).statusCode;
+            if (status < 200 || status >= 300) {
+              failure = DEChatFailure([NSString stringWithFormat:@"AI Gateway returned HTTP %ld.", (long)status]);
+            }
+          }
+          dispatch_async(dispatch_get_main_queue(), ^{
+            reply(data, failure);
+          });
+        }] resume];
   };
 }
 
@@ -282,16 +323,19 @@ static NSError *DEChatFailure(NSString *message)
   _cancelled = NO;
   NSUInteger const previousCount = _history.count;
   [_history addObject:@{@"role" : @"user", @"content" : message}];
-  [self _requestWithRemaining:12 completion:^(NSString *reply, NSError *error) {
-    self->_sending = NO;
-    if (error) {
-      [self->_history removeObjectsInRange:NSMakeRange(previousCount, self->_history.count - previousCount)];
-      if (self->_edited) {
-        error = DEChatFailure([@"The design was updated, but the reply failed: " stringByAppendingString:error.localizedDescription]);
-      }
-    }
-    completion(reply, error);
-  }];
+  [self _requestWithRemaining:12
+                   completion:^(NSString *reply, NSError *error) {
+                     self->_sending = NO;
+                     if (error) {
+                       [self->_history
+                         removeObjectsInRange:NSMakeRange(previousCount, self->_history.count - previousCount)];
+                       if (self->_edited) {
+                         error = DEChatFailure([@"The design was updated, but the reply failed: "
+                           stringByAppendingString:error.localizedDescription]);
+                       }
+                     }
+                     completion(reply, error);
+                   }];
 }
 
 - (void)cancel
@@ -309,44 +353,53 @@ static NSError *DEChatFailure(NSString *message)
     completion(nil, DEChatFailure(@"The design request reached its tool limit."));
     return;
   }
-  _transport(@{@"model" : @"openai/gpt-6-luna-fast", @"messages" : [_history copy], @"tools" : DEChatTools(),
-               @"parallel_tool_calls" : @NO},
+  _transport(@{
+    @"model" : @"openai/gpt-6-luna-fast",
+    @"messages" : [_history copy],
+    @"tools" : DEChatTools(),
+    @"parallel_tool_calls" : @NO
+  },
              ^(NSData *data, NSError *error) {
-    if (self->_cancelled) {
-      completion(nil, DEChatFailure(@"The design request was cancelled."));
-      return;
-    }
-    if (error || !data) {
-      completion(nil, error ?: DEChatFailure(@"AI Gateway returned no response."));
-      return;
-    }
-    NSDictionary *const response = DESafeDictionary([NSJSONSerialization JSONObjectWithData:data options:0 error:nil]);
-    NSArray *const choices = DESafeArray(response[@"choices"]);
-    NSDictionary *const message = DESafeDictionary(DESafeDictionary(choices.firstObject)[@"message"]);
-    NSArray *const calls = DESafeArray(message[@"tool_calls"]);
-    NSString *const content = DEChatString(message[@"content"]);
-    if (!calls.count && !content) {
-      completion(nil, DEChatFailure(@"AI Gateway returned an empty or invalid reply."));
-      return;
-    }
-    NSMutableDictionary *const assistant = [@{@"role" : @"assistant", @"content" : content ?: (id)NSNull.null} mutableCopy];
-    if (!calls.count) {
-      [self->_history addObject:assistant];
-      completion(content, nil);
-      return;
-    }
-    for (id rawCall in calls) {
-      if (!DEChatString(DESafeDictionary(rawCall)[@"id"])) {
-        completion(nil, DEChatFailure(@"AI Gateway returned a tool call without an ID."));
-        return;
-      }
-    }
-    assistant[@"tool_calls"] = calls;
-    [self->_history addObject:assistant];
-    [self _runCalls:calls index:0 completion:^{
-      [self _requestWithRemaining:remaining - 1 completion:completion];
-    }];
-  });
+               if (self->_cancelled) {
+                 completion(nil, DEChatFailure(@"The design request was cancelled."));
+                 return;
+               }
+               if (error || !data) {
+                 completion(nil, error ?: DEChatFailure(@"AI Gateway returned no response."));
+                 return;
+               }
+               NSDictionary *const response = DESafeDictionary([NSJSONSerialization JSONObjectWithData:data
+                                                                                               options:0
+                                                                                                 error:nil]);
+               NSArray *const choices = DESafeArray(response[@"choices"]);
+               NSDictionary *const message = DESafeDictionary(DESafeDictionary(choices.firstObject)[@"message"]);
+               NSArray *const calls = DESafeArray(message[@"tool_calls"]);
+               NSString *const content = DEChatString(message[@"content"]);
+               if (!calls.count && !content) {
+                 completion(nil, DEChatFailure(@"AI Gateway returned an empty or invalid reply."));
+                 return;
+               }
+               NSMutableDictionary *const assistant =
+                 [@ {@"role" : @"assistant", @"content" : content ?: (id)NSNull.null} mutableCopy];
+               if (!calls.count) {
+                 [self->_history addObject:assistant];
+                 completion(content, nil);
+                 return;
+               }
+               for (id rawCall in calls) {
+                 if (!DEChatString(DESafeDictionary(rawCall)[@"id"])) {
+                   completion(nil, DEChatFailure(@"AI Gateway returned a tool call without an ID."));
+                   return;
+                 }
+               }
+               assistant[@"tool_calls"] = calls;
+               [self->_history addObject:assistant];
+               [self _runCalls:calls
+                         index:0
+                    completion:^{
+                      [self _requestWithRemaining:remaining - 1 completion:completion];
+                    }];
+             });
 }
 
 - (void)_runCalls:(NSArray *)calls index:(NSUInteger)index completion:(dispatch_block_t)completion
@@ -359,16 +412,21 @@ static NSError *DEChatFailure(NSString *message)
   NSDictionary *const function = DESafeDictionary(call[@"function"]);
   NSString *const name = DEChatString(function[@"name"]);
   NSData *const json = [DEChatString(function[@"arguments"]) dataUsingEncoding:NSUTF8StringEncoding];
-  NSDictionary *const arguments = json ? DESafeDictionary([NSJSONSerialization JSONObjectWithData:json options:0 error:nil]) : nil;
+  NSDictionary *const arguments =
+    json ? DESafeDictionary([NSJSONSerialization JSONObjectWithData:json options:0 error:nil]) : nil;
   BOOL const edit = [name isEqualToString:@"edit_design"];
   DEDesignChatToolResult reply = ^(NSDictionary *result) {
     if (edit && !result[@"error"]) {
       self->_edited = YES;
     }
     NSData *const resultData = [NSJSONSerialization dataWithJSONObject:result options:0 error:nil];
-    NSString *const content = resultData ? [[NSString alloc] initWithData:resultData encoding:NSUTF8StringEncoding] : nil;
-    [self->_history addObject:@{@"role" : @"tool", @"tool_call_id" : call[@"id"],
-                                @"content" : content ?: @"{\"error\":\"Invalid tool result\"}"}];
+    NSString *const content =
+      resultData ? [[NSString alloc] initWithData:resultData encoding:NSUTF8StringEncoding] : nil;
+    [self->_history addObject:@{
+      @"role" : @"tool",
+      @"tool_call_id" : call[@"id"],
+      @"content" : content ?: @"{\"error\":\"Invalid tool result\"}"
+    }];
     [self _runCalls:calls index:index + 1 completion:completion];
   };
   if (!name || !arguments) {

@@ -1835,10 +1835,10 @@ static const CGFloat kDEGeneratedPreviewImageScale = 1.0;
       [_splitViewController splitViewItemForViewController:_inspectorViewController];
     menuItem.title =
       inspectorItem.isCollapsed ? NSLocalizedString(@"Show Inspector", nil) : NSLocalizedString(@"Hide Inspector", nil);
-  }
-  else if (action == @selector(toggleDesignChat:)) {
+  } else if (action == @selector(toggleDesignChat:)) {
     BOOL const visible = _designChatItem && !_designChatItem.collapsed;
-    menuItem.title = visible ? NSLocalizedString(@"Hide Design Chat", nil) : NSLocalizedString(@"Show Design Chat", nil);
+    menuItem.title =
+      visible ? NSLocalizedString(@"Hide Design Chat", nil) : NSLocalizedString(@"Show Design Chat", nil);
   }
   // View showing/hiding
   else if (action == @selector(showCanvas:)) {

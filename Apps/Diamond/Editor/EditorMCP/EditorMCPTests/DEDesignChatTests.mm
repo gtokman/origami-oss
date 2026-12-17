@@ -9,7 +9,7 @@
 
 static NSDictionary *DEChatPoint(NSString *identifier, NSString *port)
 {
-  return @{@"id" : identifier, @"port" : port};
+  return @ {@"id" : identifier, @"port" : port};
 }
 
 static NSDictionary *DEChatEdit(NSNumber *revision)
@@ -18,27 +18,47 @@ static NSDictionary *DEChatEdit(NSNumber *revision)
     @"revision" : revision,
     @"description" : @"Fading Card",
     @"operations" : @[
-      @{@"op" : @"addLayer", @"prototype" : @"builtin.layer.rectangle", @"as" : @"card", @"parent" : NSNull.null, @"index" : @0},
-      @{@"op" : @"addPatch", @"prototype" : @"builtin.layer.interaction", @"as" : @"tap"},
-      @{@"op" : @"addPatch", @"prototype" : @"builtin.switch", @"as" : @"toggle"},
-      @{@"op" : @"setProperty", @"id" : @"$card", @"port" : @"Size", @"value" : @ {@"W" : @220, @"H" : @130}},
-      @{@"op" : @"connect", @"from" : DEChatPoint(@"$tap", @"Tap"), @"to" : DEChatPoint(@"$toggle", @"Flip")},
-      @{@"op" : @"addAnimation", @"as" : @"fade", @"driver" : DEChatPoint(@"$toggle", @"On / Off"),
-        @"target" : DEChatPoint(@"$card", @"Opacity"), @"type" : @"Progress", @"duration" : @0.4, @"curve" : @"Linear"},
+      @{
+        @"op" : @"addLayer",
+        @"prototype" : @"builtin.layer.rectangle",
+        @"as" : @"card",
+        @"parent" : NSNull.null,
+        @"index" : @0
+      },
+      @ {@"op" : @"addPatch", @"prototype" : @"builtin.layer.interaction", @"as" : @"tap"},
+      @ {@"op" : @"addPatch", @"prototype" : @"builtin.switch", @"as" : @"toggle"},
+      @{@"op" : @"setProperty",
+        @"id" : @"$card",
+        @"port" : @"Size",
+        @"value" : @ {@"W" : @220, @"H" : @130}},
+      @ {@"op" : @"connect", @"from" : DEChatPoint(@"$tap", @"Tap"), @"to" : DEChatPoint(@"$toggle", @"Flip")},
+      @{
+        @"op" : @"addAnimation",
+        @"as" : @"fade",
+        @"driver" : DEChatPoint(@"$toggle", @"On / Off"),
+        @"target" : DEChatPoint(@"$card", @"Opacity"),
+        @"type" : @"Progress",
+        @"duration" : @0.4,
+        @"curve" : @"Linear"
+      },
     ],
   };
 }
 
 static NSData *DEChatResponse(NSDictionary *message)
 {
-  return [NSJSONSerialization dataWithJSONObject:@{@"choices" : @[@{@"message" : message}]} options:0 error:nil];
+  return [NSJSONSerialization dataWithJSONObject:@{@"choices" : @[ @ {@"message" : message} ]} options:0 error:nil];
 }
 
 static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
 {
-  return DEChatResponse(@{@"tool_calls" : @[
-    @{@"id" : callID, @"type" : @"function", @"function" : @ {@"name" : name, @"arguments" : arguments}},
-  ]});
+  return DEChatResponse(@{
+    @"tool_calls" : @[
+      @{@"id" : callID,
+        @"type" : @"function",
+        @"function" : @ {@"name" : name, @"arguments" : arguments}},
+    ]
+  });
 }
 
 @interface DEDesignChatTests : DERealBuiltinTestCase
@@ -53,17 +73,23 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
   XCTAssertEqualObjects(translated[@"description"], @"Fading Card");
   NSArray<NSDictionary *> *const ops = translated[@"operations"];
   XCTAssertEqual(ops.count, 8U);
-  XCTAssertEqualObjects(ops[0], (@{@"op" : @"add", @"prototype" : @"builtin.layer.rectangle", @"as" : @"card",
-                                  @"parent" : NSNull.null, @"index" : @0}));
+  XCTAssertEqualObjects(ops[0], (@{
+                          @"op" : @"add",
+                          @"prototype" : @"builtin.layer.rectangle",
+                          @"as" : @"card",
+                          @"parent" : NSNull.null,
+                          @"index" : @0
+                        }));
   XCTAssertEqualObjects(ops[1], (@{@"op" : @"add", @"prototype" : @"builtin.layer.interaction", @"as" : @"tap"}));
   XCTAssertEqualObjects(ops[3][@"inputs"][@"Size"], (@{@"W" : @220, @"H" : @130}));
   XCTAssertEqualObjects(ops[4][@"inputs"][@"Flip"][@"from"], @"$tap.Tap");
-  XCTAssertEqualObjects(ops[5], (@{@"op" : @"add", @"prototype" : @"builtin.classicAnimation", @"type" : @"Progress",
-                                  @"as" : @"fade"}));
-  XCTAssertEqualObjects(ops[6][@"inputs"], (@{@"Number" : @ {@"from" : @"$toggle.On / Off"}, @"Duration" : @0.4,
-                                            @"Curve" : @"Linear"}));
+  XCTAssertEqualObjects(
+    ops[5], (@{@"op" : @"add", @"prototype" : @"builtin.classicAnimation", @"type" : @"Progress", @"as" : @"fade"}));
+  XCTAssertEqualObjects(ops[6][@"inputs"],
+                        (@{@"Number" : @ {@"from" : @"$toggle.On / Off"}, @"Duration" : @0.4, @"Curve" : @"Linear"}));
   XCTAssertEqualObjects(ops[7][@"inputs"][@"Opacity"][@"from"], @"$fade.Out[0]");
-  NSDictionary *const invalid = DEDesignChatEditArguments(@{@"revision" : @19, @"operations" : @[@{@"op" : @"addAnimation"}]});
+  NSDictionary *const invalid =
+    DEDesignChatEditArguments(@{@"revision" : @19, @"operations" : @[ @{@"op" : @"addAnimation"} ]});
   XCTAssertNotNil(invalid[@"error"]);
   XCTAssertNil(invalid[@"operations"]);
 }
@@ -78,52 +104,59 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
     DEChatCall(@"repeat", @"edit_design", @"{\"revision\":4}"),
     DEChatResponse(@{@"content" : @"Added a fading card."}),
   ];
-  NSArray *const expectedToolReplies = @[@"revision", @"must be a JSON object", @"stale revision", @"revision", @"already applied"];
+  NSArray *const expectedToolReplies =
+    @[ @"revision", @"must be a JSON object", @"stale revision", @"revision", @"already applied" ];
   __block NSUInteger round = 0;
   __block NSUInteger edits = 0;
-  DEDesignChat *const chat = [[DEDesignChat alloc] initWithTransport:^(NSDictionary *request, DEDesignChatTransportReply reply) {
-    NSArray<NSDictionary *> *const messages = request[@"messages"];
-    XCTAssertEqualObjects(request[@"model"], @"openai/gpt-6-luna-fast");
-    if (round > 0 && round <= expectedToolReplies.count) {
-      XCTAssertEqualObjects(messages.lastObject[@"role"], @"tool");
-      XCTAssertNotNil(messages.lastObject[@"tool_call_id"]);
-      XCTAssertTrue([messages.lastObject[@"content"] containsString:expectedToolReplies[round - 1]]);
+  DEDesignChat *const chat = [[DEDesignChat alloc]
+    initWithTransport:^(NSDictionary *request, DEDesignChatTransportReply reply) {
+      NSArray<NSDictionary *> *const messages = request[@"messages"];
+      XCTAssertEqualObjects(request[@"model"], @"openai/gpt-6-luna-fast");
+      if (round > 0 && round <= expectedToolReplies.count) {
+        XCTAssertEqualObjects(messages.lastObject[@"role"], @"tool");
+        XCTAssertNotNil(messages.lastObject[@"tool_call_id"]);
+        XCTAssertTrue([messages.lastObject[@"content"] containsString:expectedToolReplies[round - 1]]);
+      }
+      reply(round < responses.count ? responses[round++] : nil, nil);
     }
-    reply(round < responses.count ? responses[round++] : nil, nil);
-  } tool:^(NSString *name, NSDictionary *arguments, DEDesignChatToolResult reply) {
-    if ([name isEqualToString:@"read_design"]) {
-      reply(@{@"revision" : @2});
-    } else {
-      ++edits;
-      XCTAssertEqualObjects(name, @"edit_design");
-      reply([arguments[@"revision"] isEqual:@2] ? @{@"error" : @"stale revision"} : @{@"revision" : @4});
-    }
-  }];
+    tool:^(NSString *name, NSDictionary *arguments, DEDesignChatToolResult reply) {
+      if ([name isEqualToString:@"read_design"]) {
+        reply(@{@"revision" : @2});
+      } else {
+        ++edits;
+        XCTAssertEqualObjects(name, @"edit_design");
+        reply([arguments[@"revision"] isEqual:@2] ? @ {@"error" : @"stale revision"} : @{@"revision" : @4});
+      }
+    }];
   XCTestExpectation *const finished = [self expectationWithDescription:@"reply"];
-  [chat send:@"Make a card that fades on tap" completion:^(NSString *reply, NSError *error) {
-    XCTAssertNil(error);
-    XCTAssertEqualObjects(reply, @"Added a fading card.");
-    [finished fulfill];
-  }];
-  [self waitForExpectations:@[finished] timeout:5];
+  [chat send:@"Make a card that fades on tap"
+    completion:^(NSString *reply, NSError *error) {
+      XCTAssertNil(error);
+      XCTAssertEqualObjects(reply, @"Added a fading card.");
+      [finished fulfill];
+    }];
+  [self waitForExpectations:@[ finished ] timeout:5];
   XCTAssertEqual(round, 6U);
   XCTAssertEqual(edits, 2U);
 }
 
 - (void)testInvalidResponse
 {
-  DEDesignChat *const chat = [[DEDesignChat alloc] initWithTransport:^(NSDictionary *request, DEDesignChatTransportReply reply) {
-    reply([@"{}" dataUsingEncoding:NSUTF8StringEncoding], nil);
-  } tool:^(NSString *name, NSDictionary *arguments, DEDesignChatToolResult reply) {
-    XCTFail(@"No tool should be called for an invalid response.");
-  }];
+  DEDesignChat *const chat = [[DEDesignChat alloc]
+    initWithTransport:^(NSDictionary *request, DEDesignChatTransportReply reply) {
+      reply([@"{}" dataUsingEncoding:NSUTF8StringEncoding], nil);
+    }
+    tool:^(NSString *name, NSDictionary *arguments, DEDesignChatToolResult reply) {
+      XCTFail(@"No tool should be called for an invalid response.");
+    }];
   XCTestExpectation *const finished = [self expectationWithDescription:@"invalid response"];
-  [chat send:@"Make a card" completion:^(NSString *reply, NSError *error) {
-    XCTAssertNil(reply);
-    XCTAssertNotNil(error);
-    [finished fulfill];
-  }];
-  [self waitForExpectations:@[finished] timeout:5];
+  [chat send:@"Make a card"
+    completion:^(NSString *reply, NSError *error) {
+      XCTAssertNil(reply);
+      XCTAssertNotNil(error);
+      [finished fulfill];
+    }];
+  [self waitForExpectations:@[ finished ] timeout:5];
 }
 
 - (void)testDocumentToolsApplyOneUndoableAnimation
@@ -139,12 +172,12 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
     tool(@"edit_design", DEChatEdit(before[@"revision"]), ^(NSDictionary *result) {
       XCTAssertNil(result[@"error"], @"%@", result[@"error"]);
       XCTAssertNotNil(result[@"created"][@"fade"]);
-      tool(@"read_design", @{}, ^(NSDictionary *after) {
+      tool(@"read_design", @ {}, ^(NSDictionary *after) {
         XCTAssertEqual([after[@"layers"] count], 1U);
         XCTAssertGreaterThanOrEqual([after[@"patches"] count], 3U);
         XCTAssertEqualObjects(model.undoManager.undoActionName, @"Fading Card");
         [model.undoManager undo];
-        tool(@"read_design", @{}, ^(NSDictionary *undone) {
+        tool(@"read_design", @ {}, ^(NSDictionary *undone) {
           XCTAssertEqual([undone[@"layers"] count], [before[@"layers"] count]);
           XCTAssertEqual([undone[@"patches"] count], [before[@"patches"] count]);
         });
@@ -152,7 +185,7 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
       [finished fulfill];
     });
   });
-  [self waitForExpectations:@[finished] timeout:5];
+  [self waitForExpectations:@[ finished ] timeout:5];
 }
 
 - (void)testLiveGatewayCreatesFadingCard
@@ -164,20 +197,22 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
   DETestEditor *const editor = [DETestEditor editorFromTestComposition:composition test:self error:&error];
   XCTAssertNotNil(editor, @"%@", error);
   DEDesignChatTool const tool = DEDesignChatDocumentTools(editor.editor.modelController);
-  DEDesignChat *const chat =
-    [[DEDesignChat alloc] initWithTransport:[DEDesignChat gatewayTransportWithAPIKey:key] tool:tool];
+  DEDesignChat *const chat = [[DEDesignChat alloc] initWithTransport:[DEDesignChat gatewayTransportWithAPIKey:key]
+                                                                tool:tool];
   XCTestExpectation *const finished = [self expectationWithDescription:@"Gateway reply"];
-  [chat send:@"Make a card that fades on tap" completion:^(NSString *reply, NSError *failure) {
-    XCTAssertNil(failure, @"%@", failure.localizedDescription);
-    XCTAssertTrue(reply.length > 0);
-    tool(@"read_design", @{}, ^(NSDictionary *design) {
-      XCTAssertGreaterThan([design[@"layers"] count], 0U);
-      NSArray *const prototypes = [design[@"patches"] valueForKey:@"prototype"];
-      XCTAssertTrue([prototypes containsObject:@"builtin.classicAnimation"] || [prototypes containsObject:@"builtin.springAnimation"]);
-    });
-    [finished fulfill];
-  }];
-  [self waitForExpectations:@[finished] timeout:120];
+  [chat send:@"Make a card that fades on tap"
+    completion:^(NSString *reply, NSError *failure) {
+      XCTAssertNil(failure, @"%@", failure.localizedDescription);
+      XCTAssertTrue(reply.length > 0);
+      tool(@"read_design", @ {}, ^(NSDictionary *design) {
+        XCTAssertGreaterThan([design[@"layers"] count], 0U);
+        NSArray *const prototypes = [design[@"patches"] valueForKey:@"prototype"];
+        XCTAssertTrue([prototypes containsObject:@"builtin.classicAnimation"] ||
+                      [prototypes containsObject:@"builtin.springAnimation"]);
+      });
+      [finished fulfill];
+    }];
+  [self waitForExpectations:@[ finished ] timeout:120];
 }
 
 @end

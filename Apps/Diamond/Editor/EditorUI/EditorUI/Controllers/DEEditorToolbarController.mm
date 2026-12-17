@@ -268,7 +268,7 @@ static NSString *const kDEToolbarItemDesignChat = @"DEToolbarItemDesignChat";
   } else if ([itemIdentifier isEqualToString:kDEToolbarItemDesignChat]) {
     NSButton *button = [[NSButton alloc] initWithFrame:toolbarButtonFrame(DENewToolbarSmallButtonWidth)];
     button.image = [NSImage imageWithSystemSymbolName:@"bubble.left.and.bubble.right"
-                           accessibilityDescription:NSLocalizedString(@"Design Chat", nil)];
+                             accessibilityDescription:NSLocalizedString(@"Design Chat", nil)];
     button.bezelStyle = NSBezelStyleTexturedRounded;
     button.target = _editorInterface;
     button.action = @selector(toggleDesignChat:);
@@ -404,7 +404,7 @@ static CGRect toolbarButtonFrame(CGFloat width)
 
 - (NSArray<NSString *> *)toolbarRightItems
 {
-  NSMutableArray *const items = [NSMutableArray arrayWithArray:@[kDEToolbarItemDesignChat, kDEToolbarItemShare]];
+  NSMutableArray *const items = [NSMutableArray arrayWithArray:@[ kDEToolbarItemDesignChat, kDEToolbarItemShare ]];
   [items addObject:kDEToolbarItemHelp];
   if (_loginToolbarButton) {
     [items addObject:kDEToolbarItemLogin];

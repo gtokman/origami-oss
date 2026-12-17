@@ -42,12 +42,13 @@
   self.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 330, 500)];
   NSTextField *const title = [NSTextField labelWithString:NSLocalizedString(@"Design Chat", nil)];
   title.font = [NSFont boldSystemFontOfSize:15];
-  _settings = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:@"gearshape" accessibilityDescription:
-                                                               NSLocalizedString(@"Gateway Settings", nil)]
-                               target:self action:@selector(_configureKey:)];
+  _settings = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:@"gearshape"
+                                                  accessibilityDescription:NSLocalizedString(@"Gateway Settings", nil)]
+                                 target:self
+                                 action:@selector(_configureKey:)];
   _settings.bordered = NO;
   _settings.toolTip = NSLocalizedString(@"Set AI Gateway API Key", nil);
-  NSStackView *const header = [NSStackView stackViewWithViews:@[title, _settings]];
+  NSStackView *const header = [NSStackView stackViewWithViews:@[ title, _settings ]];
   [title setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
   [_settings setContentHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
   _scroll = [NSScrollView new];
@@ -70,14 +71,16 @@
   _composer.focusRingType = NSFocusRingTypeNone;
   _composer.target = self;
   _composer.action = @selector(_sendMessage:);
-  [_composer setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
-  _send = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:@"arrow.up.circle.fill" accessibilityDescription:
-                                                            NSLocalizedString(@"Send", nil)]
-                            target:self action:@selector(_sendMessage:)];
+  [_composer setContentHuggingPriority:NSLayoutPriorityDefaultLow
+                        forOrientation:NSLayoutConstraintOrientationHorizontal];
+  _send = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:@"arrow.up.circle.fill"
+                                              accessibilityDescription:NSLocalizedString(@"Send", nil)]
+                             target:self
+                             action:@selector(_sendMessage:)];
   _send.bordered = NO;
   _send.font = [NSFont systemFontOfSize:25];
   [_send setContentHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
-  NSStackView *const inputRow = [NSStackView stackViewWithViews:@[_composer, _send]];
+  NSStackView *const inputRow = [NSStackView stackViewWithViews:@[ _composer, _send ]];
   inputRow.edgeInsets = NSEdgeInsetsMake(7, 13, 7, 8);
   NSVisualEffectView *const inputBackground = [NSVisualEffectView new];
   inputBackground.material = NSVisualEffectMaterialHUDWindow;
@@ -91,7 +94,7 @@
   _status.textColor = NSColor.secondaryLabelColor;
   _status.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
   _status.lineBreakMode = NSLineBreakByTruncatingTail;
-  for (NSView *view in @[header, _scroll, _status, inputBackground]) {
+  for (NSView *view in @[ header, _scroll, _status, inputBackground ]) {
     view.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:view];
     [NSLayoutConstraint activateConstraints:@[
@@ -140,14 +143,18 @@
   bubble.borderWidth = 0;
   bubble.cornerRadius = 22;
   bubble.contentViewMargins = NSZeroSize;
-  bubble.fillColor = user ? [NSColor colorWithDisplayP3Red:26.0 / 255 green:26.0 / 255 blue:26.0 / 255 alpha:1]
-                          : [NSColor colorWithName:nil dynamicProvider:^NSColor *(NSAppearance *appearance) {
-    BOOL const dark = [[appearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]]
-      isEqualToString:NSAppearanceNameDarkAqua];
-    return [NSColor colorWithDisplayP3Red:(dark ? 38.0 : 233.0) / 255
-                                   green:(dark ? 38.0 : 233.0) / 255
-                                    blue:(dark ? 41.0 : 234.0) / 255 alpha:1];
-  }];
+  bubble.fillColor = user
+    ? [NSColor colorWithDisplayP3Red:26.0 / 255 green:26.0 / 255 blue:26.0 / 255 alpha:1]
+    : [NSColor colorWithName:nil
+             dynamicProvider:^NSColor *(NSAppearance *appearance) {
+               BOOL const dark =
+                 [[appearance bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]]
+                   isEqualToString:NSAppearanceNameDarkAqua];
+               return [NSColor colorWithDisplayP3Red:(dark ? 38.0 : 233.0) / 255
+                                               green:(dark ? 38.0 : 233.0) / 255
+                                                blue:(dark ? 41.0 : 234.0) / 255
+                                               alpha:1];
+             }];
   NSTextField *const label = [NSTextField wrappingLabelWithString:message];
   label.selectable = YES;
   label.textColor = user ? NSColor.whiteColor : NSColor.labelColor;
@@ -169,13 +176,14 @@
     [label.trailingAnchor constraintEqualToAnchor:bubble.contentView.trailingAnchor constant:-13],
   ]];
   [_scroll layoutSubtreeIfNeeded];
-  [_scroll.documentView scrollPoint:NSMakePoint(0, MAX(0, NSHeight(_scroll.documentView.bounds) - NSHeight(_scroll.contentView.bounds)))];
+  [_scroll.documentView
+    scrollPoint:NSMakePoint(0, MAX(0, NSHeight(_scroll.documentView.bounds) - NSHeight(_scroll.contentView.bounds)))];
 }
 
 - (NSString *)_apiKey
 {
-  NSString *const key = [[DEAIGenerationCredentialStore sharedStore]
-    credentialForIdentifier:DEDesignChatCredentialIdentifier error:nil];
+  NSString *const key =
+    [[DEAIGenerationCredentialStore sharedStore] credentialForIdentifier:DEDesignChatCredentialIdentifier error:nil];
   return key.length ? key : NSProcessInfo.processInfo.environment[@"AI_GATEWAY_API_KEY"];
 }
 
@@ -193,24 +201,29 @@
   alert.accessoryView = field;
   [alert.window setInitialFirstResponder:field];
   __weak DEDesignChatViewController *const weakSelf = self;
-  [alert beginSheetModalForWindow:self.view.window completionHandler:^(NSModalResponse result) {
-    DEDesignChatViewController *const controller = weakSelf;
-    if (result != NSAlertFirstButtonReturn || !controller) {
-      return;
-    }
-    NSString *const key = [field.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    NSError *error = nil;
-    DEAIGenerationCredentialStore *const store = [DEAIGenerationCredentialStore sharedStore];
-    BOOL const saved = key.length ? [store saveCredential:key forIdentifier:DEDesignChatCredentialIdentifier error:&error]
-                                  : [store removeCredentialForIdentifier:DEDesignChatCredentialIdentifier error:&error];
-    if (saved) {
-      controller->_chat = nil;
-      controller->_status.stringValue = key.length ? NSLocalizedString(@"API key saved.", nil)
-                                                  : NSLocalizedString(@"Stored API key removed.", nil);
-    } else {
-      [controller _addMessage:error.localizedDescription ?: NSLocalizedString(@"Could not update Keychain.", nil) user:NO];
-    }
-  }];
+  [alert beginSheetModalForWindow:self.view.window
+                completionHandler:^(NSModalResponse result) {
+                  DEDesignChatViewController *const controller = weakSelf;
+                  if (result != NSAlertFirstButtonReturn || !controller) {
+                    return;
+                  }
+                  NSString *const key =
+                    [field.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+                  NSError *error = nil;
+                  DEAIGenerationCredentialStore *const store = [DEAIGenerationCredentialStore sharedStore];
+                  BOOL const saved = key.length
+                    ? [store saveCredential:key forIdentifier:DEDesignChatCredentialIdentifier error:&error]
+                    : [store removeCredentialForIdentifier:DEDesignChatCredentialIdentifier error:&error];
+                  if (saved) {
+                    controller->_chat = nil;
+                    controller->_status.stringValue = key.length ? NSLocalizedString(@"API key saved.", nil)
+                                                                 : NSLocalizedString(@"Stored API key removed.", nil);
+                  } else {
+                    [controller
+                      _addMessage:error.localizedDescription ?: NSLocalizedString(@"Could not update Keychain.", nil)
+                             user:NO];
+                  }
+                }];
 }
 
 - (void)_sendMessage:(id)sender
@@ -230,7 +243,7 @@
       return;
     }
     _chat = [[DEDesignChat alloc] initWithTransport:[DEDesignChat gatewayTransportWithAPIKey:key]
-                                              tool:DEDesignChatDocumentTools(_modelController)];
+                                               tool:DEDesignChatDocumentTools(_modelController)];
   }
   _composer.stringValue = @"";
   _send.enabled = NO;
@@ -238,16 +251,17 @@
   _status.stringValue = NSLocalizedString(@"Working on your design…", nil);
   [self _addMessage:message user:YES];
   __weak DEDesignChatViewController *const weakSelf = self;
-  [_chat send:message completion:^(NSString *reply, NSError *error) {
-    DEDesignChatViewController *const controller = weakSelf;
-    if (!controller || !controller->_modelController) {
-      return;
-    }
-    controller->_status.stringValue = @"";
-    controller->_settings.enabled = YES;
-    controller->_send.enabled = YES;
-    [controller _addMessage:reply ?: error.localizedDescription user:NO];
-  }];
+  [_chat send:message
+    completion:^(NSString *reply, NSError *error) {
+      DEDesignChatViewController *const controller = weakSelf;
+      if (!controller || !controller->_modelController) {
+        return;
+      }
+      controller->_status.stringValue = @"";
+      controller->_settings.enabled = YES;
+      controller->_send.enabled = YES;
+      [controller _addMessage:reply ?: error.localizedDescription user:NO];
+    }];
 }
 
 @end
