@@ -3,6 +3,8 @@
 #import <QuartzCore/QuartzCore.h>
 
 #import <AIGenerationProviderLib/DEAIGenerationCredentialStore.h>
+#import <EditorLib/DEEditor.h>
+#import <EditorLib/DEModelController.h>
 #import <EditorMCP/DEDesignChat.h>
 
 static NSString *DEDesignChatAPIKey(void)
@@ -27,8 +29,7 @@ static NSString *DEDesignChatAPIKey(void)
 @implementation DEDesignChatViewController {
   DEDesignChat *_chat;
   __weak DEModelController *_modelController;
-  DEPatchContainer *_Nullable (^_currentContainer)(void);
-  DEPatchContainer *_requestContainer;
+  DEIdentifier _requestContainerID;
   NSScrollView *_scroll;
   NSStackView *_messages;
   NSTextField *_composer;
@@ -38,12 +39,10 @@ static NSString *DEDesignChatAPIKey(void)
 }
 
 - (instancetype)initWithModelController:(DEModelController *)modelController
-                       currentContainer:(DEPatchContainer *_Nullable (^)(void))currentContainer
 {
   self = [super initWithNibName:nil bundle:nil];
   if (self) {
     _modelController = modelController;
-    _currentContainer = [currentContainer copy];
   }
   return self;
 }
@@ -139,7 +138,7 @@ static NSString *DEDesignChatAPIKey(void)
 {
   [_chat cancel];
   _modelController = nil;
-  _requestContainer = nil;
+  _requestContainerID = DEIdentifierInvalid;
 }
 
 - (void)focusComposer
@@ -240,8 +239,8 @@ static NSString *DEDesignChatAPIKey(void)
   if (!message.length) {
     return;
   }
-  DEPatchContainer *const container = _currentContainer();
-  if (!container) {
+  DEEditor *const editor = _modelController.editor;
+  if (!editor.currentContainer) {
     return;
   }
   if (!DEDesignChatAPIKey().length) {
@@ -255,11 +254,11 @@ static NSString *DEDesignChatAPIKey(void)
     }];
     DEDesignChatTool const tool = DEDesignChatDocumentTools(_modelController, ^{
       DEDesignChatViewController *const controller = weakSelf;
-      return controller ? controller->_requestContainer : nil;
+      return controller ? controller->_requestContainerID : DEIdentifierInvalid;
     });
     _chat = [[DEDesignChat alloc] initWithTransport:transport tool:tool];
   }
-  _requestContainer = container;
+  _requestContainerID = editor.currentContainerID;
   _composer.stringValue = @"";
   _send.enabled = NO;
   _settings.enabled = NO;
@@ -271,7 +270,7 @@ static NSString *DEDesignChatAPIKey(void)
       if (!controller || !controller->_modelController) {
         return;
       }
-      controller->_requestContainer = nil;
+      controller->_requestContainerID = DEIdentifierInvalid;
       controller->_status.stringValue = @"";
       controller->_settings.enabled = YES;
       controller->_send.enabled = YES;

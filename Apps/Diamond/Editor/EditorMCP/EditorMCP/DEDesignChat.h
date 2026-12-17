@@ -1,7 +1,8 @@
 #import <Foundation/Foundation.h>
 
+#import <Model/DEIdentifier.h>
+
 @class DEModelController;
-@class DEPatchContainer;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -13,7 +14,7 @@ typedef void (^DEDesignChatTransport)(NSDictionary<NSString *, id> *request, DED
 
 FOUNDATION_EXPORT NSDictionary<NSString *, id> *DEDesignChatEditArguments(NSDictionary<NSString *, id> *arguments);
 FOUNDATION_EXPORT DEDesignChatTool DEDesignChatDocumentTools(DEModelController *modelController,
-                                                             DEPatchContainer *_Nullable (^requestContainer)(void));
+                                                             DEIdentifier (^requestContainerID)(void));
 FOUNDATION_EXPORT NSString *const DEDesignChatCredentialIdentifier;
 
 @interface DEDesignChat : NSObject

@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#import <EditorLib/DEEditor.h>
 #import <EditorLib/DEModelController.h>
 #import <EditorMCP/DEMCPAgentDocs.h>
 #import <EditorMCP/DEMCPContainerRead.h>
@@ -122,8 +123,7 @@ NSDictionary<NSString *, id> *DEDesignChatEditArguments(NSDictionary<NSString *,
   };
 }
 
-DEDesignChatTool DEDesignChatDocumentTools(DEModelController *modelController,
-                                           DEPatchContainer *_Nullable (^requestContainer)(void))
+DEDesignChatTool DEDesignChatDocumentTools(DEModelController *modelController, DEIdentifier (^requestContainerID)(void))
 {
   __weak DEModelController *const weakModel = modelController;
   DEMCPAgentDocs *const docs = [DEMCPAgentDocs bundledDocs];
@@ -134,8 +134,7 @@ DEDesignChatTool DEDesignChatDocumentTools(DEModelController *modelController,
       return;
     }
     if ([name isEqualToString:@"read_design"] || [name isEqualToString:@"edit_design"]) {
-      DEPatchContainer *const requested = requestContainer();
-      DEPatchContainer *const container = requested ? [model.composition findContainer:requested.identifier] : nil;
+      DEPatchContainer *const container = [model.editor findContainerInCurrentPatchStackWithID:requestContainerID()];
       if (!container) {
         reply(DEChatError(@"The design container is no longer available."));
         return;

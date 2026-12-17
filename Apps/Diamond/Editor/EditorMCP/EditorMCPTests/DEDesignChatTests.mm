@@ -1,5 +1,6 @@
 #import <XCTest/XCTest.h>
 
+#import <EditorLib/DEEditor.h>
 #import <EditorLib/DEModelController.h>
 #import <EditorMCP/DEDesignChat.h>
 #import <EditorTestInfra/DERealBuiltinTestCase.h>
@@ -8,6 +9,7 @@
 #import <EditorUtils/DEUndoManager.h>
 #import <Model/DEComposition.h>
 #import <Model/DEPatchGraph.h>
+#import <Model/DEPatchModel+Search.h>
 
 static NSDictionary *DEChatPoint(NSString *identifier, NSString *port)
 {
@@ -169,7 +171,7 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
   XCTAssertNotNil(editor, @"%@", error);
   DEModelController *const model = editor.editor.modelController;
   DEDesignChatTool const tool = DEDesignChatDocumentTools(model, ^{
-    return model.composition.root;
+    return model.composition.root.identifier;
   });
   XCTestExpectation *const finished = [self expectationWithDescription:@"document edited"];
   tool(@"read_design", @{}, ^(NSDictionary *before) {
@@ -201,7 +203,7 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
   DEModelController *const model = editor.editor.modelController;
   DEComponent *const component = model.composition.documentComponents.anyObject;
   DEDesignChatTool const tool = DEDesignChatDocumentTools(model, ^{
-    return component;
+    return component.identifier;
   });
   XCTestExpectation *const finished = [self expectationWithDescription:@"component edited"];
   tool(@"read_design", @{}, ^(NSDictionary *before) {
@@ -223,6 +225,55 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
       });
   });
   [self waitForExpectations:@[ finished ] timeout:5];
+}
+
+- (void)testDocumentToolsReadTheOpenNestedExternalComponentWithoutEditingIt
+{
+  const DEIdentifier outerInstanceID = DEIdentifierCreate();
+  const DEIdentifier innerInstanceID = DEIdentifierCreate();
+  auto inner = DTBasicLayerComponent("Inner").sublayer(DTRectangle());
+  auto outer = DTBasicLayerComponent("Outer").sublayer(
+    DTLayerComponentInstance("Inner", innerInstanceID).fromSystem("com.diamond.tests"));
+  outer.addChildComponent(inner);
+  DTSystem system = DTSystem("com.diamond.tests").publicComponent(outer);
+  DTComposition composition =
+    DTComposition().child(DTLayerComponentInstance("Outer", outerInstanceID).fromSystem("com.diamond.tests"));
+  NSError *error = nil;
+  DETestEditor *const testEditor = [DETestEditor editorFromTestComposition:composition
+                                                                   systems:{system}
+                                                                  settings:DETestEditorSettings { }
+                                                                      test:self
+                                                                     error:&error];
+  XCTAssertNotNil(testEditor, @"%@", error);
+  DEEditor *const editor = testEditor.editor;
+  DEModelController *const model = editor.modelController;
+  DEPatchInstance *const outerInstance = [editor.currentContainer findPatchWithIdentifier:outerInstanceID];
+  DEExternalComponent *const outerMain =
+    [editor findExternalComponentInCurrentPatchStackWithPrototype:outerInstance.prototype];
+  [editor editMainComponentAndPushOnStack:outerMain.component observingInstance:outerInstance.identifier];
+  [testEditor evaluateAndWaitEditorUpdate:self];
+  DEPatchInstance *const innerInstance = [editor.currentContainer findPatchWithIdentifier:innerInstanceID];
+  DEExternalComponent *const innerMain =
+    [editor findExternalComponentInCurrentPatchStackWithPrototype:innerInstance.prototype];
+  XCTAssertNotNil(innerMain);
+  [editor editMainComponentAndPushOnStack:innerMain.component observingInstance:innerInstance.identifier];
+  [testEditor evaluateAndWaitEditorUpdate:self];
+  DEIdentifier const containerID = editor.currentContainerID;
+  XCTAssertEqual(containerID, innerMain.component.identifier);
+  XCTAssertNil([model.composition findContainer:containerID]);
+  DEDesignChatTool const tool = DEDesignChatDocumentTools(model, ^{
+    return containerID;
+  });
+  tool(@"read_design", @{}, ^(NSDictionary *design) {
+    XCTAssertEqualObjects(design[@"component"], innerMain.component.prototype);
+    XCTAssertEqualObjects(design[@"external"], @YES);
+    XCTAssertEqualObjects(design[@"editable"], @NO);
+  });
+  const uint64_t before = model.revision;
+  tool(@"edit_design", DEChatEdit(@(before)), ^(NSDictionary *result) {
+    XCTAssertNotNil(result[@"error"]);
+  });
+  XCTAssertEqual(model.revision, before);
 }
 
 - (void)testGatewayResolvesCredentialsForEachRequest
@@ -253,7 +304,7 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
   XCTAssertNotNil(editor, @"%@", error);
   DEModelController *const model = editor.editor.modelController;
   DEDesignChatTool const tool = DEDesignChatDocumentTools(model, ^{
-    return model.composition.root;
+    return model.composition.root.identifier;
   });
   DEDesignChatTransport const transport = [DEDesignChat gatewayTransportWithAPIKeyProvider:^{
     return key;
