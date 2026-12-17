@@ -370,6 +370,7 @@ static const CGFloat kDEGeneratedPreviewImageScale = 1.0;
 @implementation DEEditorViewController {
   DEDesignChatViewController *_designChatViewController;
   NSSplitViewItem *_designChatItem;
+  BOOL _designChatWasVisibleBeforeHidingInterface;
   __weak DEUndoManager *_undoManager;
 
   DEPrototypePauseOverride _prototypePauseOverride;
@@ -1294,11 +1295,14 @@ static const CGFloat kDEGeneratedPreviewImageScale = 1.0;
   NSViewController *const inspectorController = _inspectorViewController;
 
   if (interfaceHidden) {
+    _designChatWasVisibleBeforeHidingInterface = _designChatItem && !_designChatItem.collapsed;
+    _designChatItem.collapsed = YES;
     [_splitViewController splitViewItemForViewController:inspectorController].collapsed = YES;
     [_splitViewController splitViewItemForViewController:_layerListAndVariablesInspectorViewController].collapsed = YES;
   } else {
     [_splitViewController splitViewItemForViewController:inspectorController].collapsed = NO;
     [_splitViewController splitViewItemForViewController:_layerListAndVariablesInspectorViewController].collapsed = NO;
+    _designChatItem.collapsed = !_designChatWasVisibleBeforeHidingInterface;
   }
 
   [_editorSurfaceDispatcher
@@ -1839,6 +1843,7 @@ static const CGFloat kDEGeneratedPreviewImageScale = 1.0;
     BOOL const visible = _designChatItem && !_designChatItem.collapsed;
     menuItem.title =
       visible ? NSLocalizedString(@"Hide Design Chat", nil) : NSLocalizedString(@"Show Design Chat", nil);
+    return !self.interfaceHidden;
   }
   // View showing/hiding
   else if (action == @selector(showCanvas:)) {
@@ -2383,6 +2388,9 @@ static const CGFloat kDEGeneratedPreviewImageScale = 1.0;
 
 - (void)toggleDesignChat:(id)sender
 {
+  if (self.interfaceHidden) {
+    return;
+  }
   if (!_designChatItem) {
     __weak DEEditorViewController *const weakSelf = self;
     _designChatViewController = [[DEDesignChatViewController alloc] initWithModelController:_modelController
