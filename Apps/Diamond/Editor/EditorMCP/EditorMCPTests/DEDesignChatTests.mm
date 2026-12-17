@@ -6,6 +6,8 @@
 #import <EditorTestInfra/DETestEditor.h>
 #import <EditorTestInfra/DTComposition.h>
 #import <EditorUtils/DEUndoManager.h>
+#import <Model/DEComposition.h>
+#import <Model/DEPatchGraph.h>
 
 static NSDictionary *DEChatPoint(NSString *identifier, NSString *port)
 {
@@ -166,7 +168,9 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
   DETestEditor *const editor = [DETestEditor editorFromTestComposition:composition test:self error:&error];
   XCTAssertNotNil(editor, @"%@", error);
   DEModelController *const model = editor.editor.modelController;
-  DEDesignChatTool const tool = DEDesignChatDocumentTools(model);
+  DEDesignChatTool const tool = DEDesignChatDocumentTools(model, ^{
+    return model.composition.root;
+  });
   XCTestExpectation *const finished = [self expectationWithDescription:@"document edited"];
   tool(@"read_design", @{}, ^(NSDictionary *before) {
     tool(@"edit_design", DEChatEdit(before[@"revision"]), ^(NSDictionary *result) {
@@ -188,6 +192,39 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
   [self waitForExpectations:@[ finished ] timeout:5];
 }
 
+- (void)testDocumentToolsEditTheRequestedComponentInsteadOfRoot
+{
+  DTComposition composition = DTComposition(1000).mainComponent(DTMainComponent("Card", 5000));
+  NSError *error = nil;
+  DETestEditor *const editor = [DETestEditor editorFromTestComposition:composition test:self error:&error];
+  XCTAssertNotNil(editor, @"%@", error);
+  DEModelController *const model = editor.editor.modelController;
+  DEComponent *const component = model.composition.documentComponents.anyObject;
+  DEDesignChatTool const tool = DEDesignChatDocumentTools(model, ^{
+    return component;
+  });
+  XCTestExpectation *const finished = [self expectationWithDescription:@"component edited"];
+  tool(@"read_design", @{}, ^(NSDictionary *before) {
+    XCTAssertEqualObjects(before[@"component"], component.prototype);
+    NSUInteger const initialRootCount = model.composition.root.patchGraph.patches.count;
+    NSDictionary *const operation = @ {@"op" : @"addPatch", @"prototype" : @"builtin.switch", @"as" : @"toggle"};
+    tool(
+      @"edit_design",
+      @{@"revision" : before[@"revision"],
+        @"operations" : @[ operation ]},
+      ^(NSDictionary *result) {
+        XCTAssertNil(result[@"error"], @"%@", result[@"error"]);
+        XCTAssertNotNil(result[@"created"][@"toggle"]);
+        tool(@"read_design", @ {}, ^(NSDictionary *after) {
+          XCTAssertTrue([[after[@"patches"] valueForKey:@"prototype"] containsObject:@"builtin.switch"]);
+          XCTAssertEqual(model.composition.root.patchGraph.patches.count, initialRootCount);
+        });
+        [finished fulfill];
+      });
+  });
+  [self waitForExpectations:@[ finished ] timeout:5];
+}
+
 - (void)testLiveGatewayCreatesFadingCard
 {
   NSString *const key = NSProcessInfo.processInfo.environment[@"ORIGAMI_DESIGN_CHAT_SMOKE_KEY"];
@@ -196,7 +233,10 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
   DTComposition composition(1000);
   DETestEditor *const editor = [DETestEditor editorFromTestComposition:composition test:self error:&error];
   XCTAssertNotNil(editor, @"%@", error);
-  DEDesignChatTool const tool = DEDesignChatDocumentTools(editor.editor.modelController);
+  DEModelController *const model = editor.editor.modelController;
+  DEDesignChatTool const tool = DEDesignChatDocumentTools(model, ^{
+    return model.composition.root;
+  });
   DEDesignChat *const chat = [[DEDesignChat alloc] initWithTransport:[DEDesignChat gatewayTransportWithAPIKey:key]
                                                                 tool:tool];
   XCTestExpectation *const finished = [self expectationWithDescription:@"Gateway reply"];

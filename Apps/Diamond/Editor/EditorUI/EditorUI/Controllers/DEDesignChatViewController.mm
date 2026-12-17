@@ -20,6 +20,8 @@
 @implementation DEDesignChatViewController {
   DEDesignChat *_chat;
   __weak DEModelController *_modelController;
+  DEPatchContainer *_Nullable (^_currentContainer)(void);
+  DEPatchContainer *_requestContainer;
   NSScrollView *_scroll;
   NSStackView *_messages;
   NSTextField *_composer;
@@ -29,10 +31,12 @@
 }
 
 - (instancetype)initWithModelController:(DEModelController *)modelController
+                       currentContainer:(DEPatchContainer *_Nullable (^)(void))currentContainer
 {
   self = [super initWithNibName:nil bundle:nil];
   if (self) {
     _modelController = modelController;
+    _currentContainer = [currentContainer copy];
   }
   return self;
 }
@@ -128,6 +132,7 @@
 {
   [_chat cancel];
   _modelController = nil;
+  _requestContainer = nil;
 }
 
 - (void)focusComposer
@@ -236,27 +241,36 @@
   if (!message.length) {
     return;
   }
+  DEPatchContainer *const container = _currentContainer();
+  if (!container) {
+    return;
+  }
+  __weak DEDesignChatViewController *const weakSelf = self;
   if (!_chat) {
     NSString *const key = [self _apiKey];
     if (!key.length) {
       [self _configureKey:nil];
       return;
     }
-    _chat = [[DEDesignChat alloc] initWithTransport:[DEDesignChat gatewayTransportWithAPIKey:key]
-                                               tool:DEDesignChatDocumentTools(_modelController)];
+    DEDesignChatTool const tool = DEDesignChatDocumentTools(_modelController, ^{
+      DEDesignChatViewController *const controller = weakSelf;
+      return controller ? controller->_requestContainer : nil;
+    });
+    _chat = [[DEDesignChat alloc] initWithTransport:[DEDesignChat gatewayTransportWithAPIKey:key] tool:tool];
   }
+  _requestContainer = container;
   _composer.stringValue = @"";
   _send.enabled = NO;
   _settings.enabled = NO;
   _status.stringValue = NSLocalizedString(@"Working on your design…", nil);
   [self _addMessage:message user:YES];
-  __weak DEDesignChatViewController *const weakSelf = self;
   [_chat send:message
     completion:^(NSString *reply, NSError *error) {
       DEDesignChatViewController *const controller = weakSelf;
       if (!controller || !controller->_modelController) {
         return;
       }
+      controller->_requestContainer = nil;
       controller->_status.stringValue = @"";
       controller->_settings.enabled = YES;
       controller->_send.enabled = YES;

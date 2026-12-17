@@ -122,7 +122,8 @@ NSDictionary<NSString *, id> *DEDesignChatEditArguments(NSDictionary<NSString *,
   };
 }
 
-DEDesignChatTool DEDesignChatDocumentTools(DEModelController *modelController)
+DEDesignChatTool DEDesignChatDocumentTools(DEModelController *modelController,
+                                           DEPatchContainer *_Nullable (^requestContainer)(void))
 {
   __weak DEModelController *const weakModel = modelController;
   DEMCPAgentDocs *const docs = [DEMCPAgentDocs bundledDocs];
@@ -132,13 +133,33 @@ DEDesignChatTool DEDesignChatDocumentTools(DEModelController *modelController)
       reply(DEChatError(@"The document is closed."));
       return;
     }
-    if ([name isEqualToString:@"read_design"]) {
-      DEPatchContainer *const root = model.composition.root;
-      NSMutableDictionary *const result = [DEMCPReadContainer(root,
-                                                              NO,
-                                                              [model compactIdentifierRegistryForContainer:root],
-                                                              [model staticPortValuesForContainer:root],
-                                                              [model commentMembershipForContainer:root],
+    if ([name isEqualToString:@"read_design"] || [name isEqualToString:@"edit_design"]) {
+      DEPatchContainer *const requested = requestContainer();
+      DEPatchContainer *const container = requested ? [model.composition findContainer:requested.identifier] : nil;
+      if (!container) {
+        reply(DEChatError(@"The design container is no longer available."));
+        return;
+      }
+      BOOL const external = !container.isRoot && ![model.composition documentComponentWithID:container.identifier];
+      if ([name isEqualToString:@"edit_design"]) {
+        if (external) {
+          reply(DEChatError(@"This component is read-only."));
+          return;
+        }
+        NSMutableDictionary *const translated = [DEDesignChatEditArguments(arguments) mutableCopy];
+        if (translated[@"error"]) {
+          reply(translated);
+        } else {
+          translated[@"container"] = container.isRoot ? @"root" : container.prototype;
+          [DEMCPEditTool editWithArguments:translated modelController:model completion:reply];
+        }
+        return;
+      }
+      NSMutableDictionary *const result = [DEMCPReadContainer(container,
+                                                              external,
+                                                              [model compactIdentifierRegistryForContainer:container],
+                                                              [model staticPortValuesForContainer:container],
+                                                              [model commentMembershipForContainer:container],
                                                               model) mutableCopy];
       result[@"revision"] = @(model.revision);
       reply(result);
@@ -147,13 +168,6 @@ DEDesignChatTool DEDesignChatDocumentTools(DEModelController *modelController)
                                         patchLibrary:model.patchLibrary
                                      modelController:model
                                                 docs:docs]);
-    } else if ([name isEqualToString:@"edit_design"]) {
-      NSDictionary *const translated = DEDesignChatEditArguments(arguments);
-      if (translated[@"error"]) {
-        reply(translated);
-      } else {
-        [DEMCPEditTool editWithArguments:translated modelController:model completion:reply];
-      }
     } else {
       reply(DEChatError(@"Unknown design tool."));
     }

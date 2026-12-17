@@ -2384,7 +2384,11 @@ static const CGFloat kDEGeneratedPreviewImageScale = 1.0;
 - (void)toggleDesignChat:(id)sender
 {
   if (!_designChatItem) {
-    _designChatViewController = [[DEDesignChatViewController alloc] initWithModelController:_modelController];
+    __weak DEEditorViewController *const weakSelf = self;
+    _designChatViewController = [[DEDesignChatViewController alloc] initWithModelController:_modelController
+                                                                           currentContainer:^{
+                                                                             return weakSelf.currentContainer;
+                                                                           }];
     _designChatItem = [NSSplitViewItem inspectorWithViewController:_designChatViewController];
     _designChatItem.allowsFullHeightLayout = YES;
     _designChatItem.minimumThickness = 310;
