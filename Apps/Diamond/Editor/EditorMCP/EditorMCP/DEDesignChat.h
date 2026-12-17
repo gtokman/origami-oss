@@ -19,7 +19,7 @@ FOUNDATION_EXPORT NSString *const DEDesignChatCredentialIdentifier;
 @interface DEDesignChat : NSObject
 
 - (instancetype)initWithTransport:(DEDesignChatTransport)transport tool:(DEDesignChatTool)tool;
-+ (DEDesignChatTransport)gatewayTransportWithAPIKey:(NSString *)apiKey;
++ (DEDesignChatTransport)gatewayTransportWithAPIKeyProvider:(NSString *_Nullable (^)(void))apiKeyProvider;
 - (void)send:(NSString *)message completion:(DEDesignChatResult)completion;
 - (void)cancel;
 

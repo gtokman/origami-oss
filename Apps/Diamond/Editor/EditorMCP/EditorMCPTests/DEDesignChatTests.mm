@@ -225,6 +225,24 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
   [self waitForExpectations:@[ finished ] timeout:5];
 }
 
+- (void)testGatewayResolvesCredentialsForEachRequest
+{
+  __block NSUInteger lookups = 0;
+  DEDesignChatTransport const transport = [DEDesignChat gatewayTransportWithAPIKeyProvider:^NSString * {
+    lookups++;
+    return nil;
+  }];
+  XCTAssertEqual(lookups, 0U);
+  DEDesignChatTransportReply const reply = ^(NSData *data, NSError *error) {
+    XCTAssertNil(data);
+    XCTAssertNotNil(error);
+  };
+  transport(@{}, reply);
+  XCTAssertEqual(lookups, 1U);
+  transport(@{}, reply);
+  XCTAssertEqual(lookups, 2U);
+}
+
 - (void)testLiveGatewayCreatesFadingCard
 {
   NSString *const key = NSProcessInfo.processInfo.environment[@"ORIGAMI_DESIGN_CHAT_SMOKE_KEY"];
@@ -237,8 +255,10 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
   DEDesignChatTool const tool = DEDesignChatDocumentTools(model, ^{
     return model.composition.root;
   });
-  DEDesignChat *const chat = [[DEDesignChat alloc] initWithTransport:[DEDesignChat gatewayTransportWithAPIKey:key]
-                                                                tool:tool];
+  DEDesignChatTransport const transport = [DEDesignChat gatewayTransportWithAPIKeyProvider:^{
+    return key;
+  }];
+  DEDesignChat *const chat = [[DEDesignChat alloc] initWithTransport:transport tool:tool];
   XCTestExpectation *const finished = [self expectationWithDescription:@"Gateway reply"];
   [chat send:@"Make a card that fades on tap"
     completion:^(NSString *reply, NSError *failure) {

@@ -296,9 +296,14 @@ static NSError *DEChatFailure(NSString *message)
   return self;
 }
 
-+ (DEDesignChatTransport)gatewayTransportWithAPIKey:(NSString *)apiKey
++ (DEDesignChatTransport)gatewayTransportWithAPIKeyProvider:(NSString *_Nullable (^)(void))apiKeyProvider
 {
   return ^(NSDictionary *payload, DEDesignChatTransportReply reply) {
+    NSString *const apiKey = apiKeyProvider();
+    if (!apiKey.length) {
+      reply(nil, DEChatFailure(@"Set an AI Gateway API key in Design Chat settings."));
+      return;
+    }
     NSURL *const url = [NSURL URLWithString:@"https://ai-gateway.vercel.sh/v1/chat/completions"];
     NSMutableURLRequest *const request = [NSMutableURLRequest requestWithURL:url];
     request.HTTPMethod = @"POST";

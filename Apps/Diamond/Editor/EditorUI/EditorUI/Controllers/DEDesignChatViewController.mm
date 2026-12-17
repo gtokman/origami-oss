@@ -5,6 +5,13 @@
 #import <AIGenerationProviderLib/DEAIGenerationCredentialStore.h>
 #import <EditorMCP/DEDesignChat.h>
 
+static NSString *DEDesignChatAPIKey(void)
+{
+  NSString *const key =
+    [[DEAIGenerationCredentialStore sharedStore] credentialForIdentifier:DEDesignChatCredentialIdentifier error:nil];
+  return key.length ? key : NSProcessInfo.processInfo.environment[@"AI_GATEWAY_API_KEY"];
+}
+
 @interface DEDesignChatTranscriptView : NSView
 @end
 
@@ -185,13 +192,6 @@
     scrollPoint:NSMakePoint(0, MAX(0, NSHeight(_scroll.documentView.bounds) - NSHeight(_scroll.contentView.bounds)))];
 }
 
-- (NSString *)_apiKey
-{
-  NSString *const key =
-    [[DEAIGenerationCredentialStore sharedStore] credentialForIdentifier:DEDesignChatCredentialIdentifier error:nil];
-  return key.length ? key : NSProcessInfo.processInfo.environment[@"AI_GATEWAY_API_KEY"];
-}
-
 - (void)_configureKey:(id)sender
 {
   NSAlert *const alert = [NSAlert new];
@@ -220,7 +220,6 @@
                     ? [store saveCredential:key forIdentifier:DEDesignChatCredentialIdentifier error:&error]
                     : [store removeCredentialForIdentifier:DEDesignChatCredentialIdentifier error:&error];
                   if (saved) {
-                    controller->_chat = nil;
                     controller->_status.stringValue = key.length ? NSLocalizedString(@"API key saved.", nil)
                                                                  : NSLocalizedString(@"Stored API key removed.", nil);
                   } else {
@@ -245,18 +244,20 @@
   if (!container) {
     return;
   }
+  if (!DEDesignChatAPIKey().length) {
+    [self _configureKey:nil];
+    return;
+  }
   __weak DEDesignChatViewController *const weakSelf = self;
   if (!_chat) {
-    NSString *const key = [self _apiKey];
-    if (!key.length) {
-      [self _configureKey:nil];
-      return;
-    }
+    DEDesignChatTransport const transport = [DEDesignChat gatewayTransportWithAPIKeyProvider:^{
+      return DEDesignChatAPIKey();
+    }];
     DEDesignChatTool const tool = DEDesignChatDocumentTools(_modelController, ^{
       DEDesignChatViewController *const controller = weakSelf;
       return controller ? controller->_requestContainer : nil;
     });
-    _chat = [[DEDesignChat alloc] initWithTransport:[DEDesignChat gatewayTransportWithAPIKey:key] tool:tool];
+    _chat = [[DEDesignChat alloc] initWithTransport:transport tool:tool];
   }
   _requestContainer = container;
   _composer.stringValue = @"";
