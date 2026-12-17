@@ -79,6 +79,14 @@ run, or the **AllTests** scheme and ⌘U to run the tests. Don't edit
 `Origami.xcodeproj` directly: it is generated from `scripts/targets.json`, so
 changes made in Xcode are overwritten the next time `./build.sh` runs.
 
+### Design Chat
+
+In an open Studio document, choose **View → Show Design Chat** (⇧⌘7) or
+click the chat toolbar button. Set a Vercel AI Gateway API key with the
+panel's gear button. Studio stores the key in Keychain and sends your prompts
+and design context to AI Gateway. Try “Make a card that fades on tap.”
+Each applied chat edit is one undo step.
+
 ## Origami Viewer (iOS)
 
 Origami Viewer lists the prototypes on the device (a bundled sample and the

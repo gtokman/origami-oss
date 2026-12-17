@@ -151,6 +151,7 @@
 #import <EditorModel/DEInsertionModel.h>
 #import <EditorModel/DEModel.h>
 #import <EditorUI/DEDebugConsoleViewController.h>
+#import "DEDesignChatViewController.h"
 #import <EditorUtils/DEConnectionDraggingTarget.h>
 #import <EditorUtils/DEPatchLayoutCoordinator.h>
 #import <EditorUtils/DEPatchToImage.h>
@@ -367,6 +368,8 @@ static const CGFloat kDEGeneratedPreviewImageScale = 1.0;
 @end
 
 @implementation DEEditorViewController {
+  DEDesignChatViewController *_designChatViewController;
+  NSSplitViewItem *_designChatItem;
   __weak DEUndoManager *_undoManager;
 
   DEPrototypePauseOverride _prototypePauseOverride;
@@ -1023,6 +1026,7 @@ static const CGFloat kDEGeneratedPreviewImageScale = 1.0;
   _javascriptPatchRequestManager = nil;
   [_shaderPatchRequestManager cancelAllRequests];
   _shaderPatchRequestManager = nil;
+  [_designChatViewController invalidate];
 
   for (NSSplitViewItem *item in _splitViewController.splitViewItems) {
     DESplitViewItem *deSplitViewItem = DESafeCastToClass(item, DESplitViewItem);
@@ -1832,6 +1836,10 @@ static const CGFloat kDEGeneratedPreviewImageScale = 1.0;
     menuItem.title =
       inspectorItem.isCollapsed ? NSLocalizedString(@"Show Inspector", nil) : NSLocalizedString(@"Hide Inspector", nil);
   }
+  else if (action == @selector(toggleDesignChat:)) {
+    BOOL const visible = _designChatItem && !_designChatItem.collapsed;
+    menuItem.title = visible ? NSLocalizedString(@"Hide Design Chat", nil) : NSLocalizedString(@"Show Design Chat", nil);
+  }
   // View showing/hiding
   else if (action == @selector(showCanvas:)) {
     // Only allow showing canvas if enabled for current container.
@@ -2371,6 +2379,24 @@ static const CGFloat kDEGeneratedPreviewImageScale = 1.0;
 {
   NSSplitViewItem *const inspectorItem = [_splitViewController splitViewItemForViewController:_inspectorViewController];
   inspectorItem.collapsed = !inspectorItem.collapsed;
+}
+
+- (void)toggleDesignChat:(id)sender
+{
+  if (!_designChatItem) {
+    _designChatViewController = [[DEDesignChatViewController alloc] initWithModelController:_modelController];
+    _designChatItem = [NSSplitViewItem inspectorWithViewController:_designChatViewController];
+    _designChatItem.allowsFullHeightLayout = YES;
+    _designChatItem.minimumThickness = 310;
+    _designChatItem.maximumThickness = 440;
+    _designChatItem.canCollapse = YES;
+    [_splitViewController addSplitViewItem:_designChatItem];
+  } else {
+    _designChatItem.collapsed = !_designChatItem.collapsed;
+  }
+  if (!_designChatItem.collapsed) {
+    [_designChatViewController focusComposer];
+  }
 }
 
 #pragma mark - Layer Hierarchy

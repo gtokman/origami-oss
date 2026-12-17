@@ -1577,6 +1577,7 @@
     "Apps/Diamond/Editor/EditorMCP/EditorMCP/DEMCPAgentDocs.mm",
     "Apps/Diamond/Editor/EditorMCP/EditorMCP/DEMCPChangesSinceTool.mm",
     "Apps/Diamond/Editor/EditorMCP/EditorMCP/DEMCPCommentOperation.mm",
+    "Apps/Diamond/Editor/EditorMCP/EditorMCP/DEDesignChat.mm",
     "Apps/Diamond/Editor/EditorMCP/EditorMCP/DEMCPContainerRead.mm",
     "Apps/Diamond/Editor/EditorMCP/EditorMCP/DEMCPContainerReader.mm",
     "Apps/Diamond/Editor/EditorMCP/EditorMCP/DEMCPCreateComponentOperation.mm",
@@ -1640,6 +1641,7 @@
    "public_headers": {
     "EditorMCP/DEMCPAddOperation.h": "Apps/Diamond/Editor/EditorMCP/EditorMCP/DEMCPAddOperation.h",
     "EditorMCP/DEMCPAddResourceOperation.h": "Apps/Diamond/Editor/EditorMCP/EditorMCP/DEMCPAddResourceOperation.h",
+    "EditorMCP/DEDesignChat.h": "Apps/Diamond/Editor/EditorMCP/EditorMCP/DEDesignChat.h",
     "EditorMCP/DEMCPAgentDocs.h": "Apps/Diamond/Editor/EditorMCP/EditorMCP/DEMCPAgentDocs.h",
     "EditorMCP/DEMCPChangesSinceTool.h": "Apps/Diamond/Editor/EditorMCP/EditorMCP/DEMCPChangesSinceTool.h",
     "EditorMCP/DEMCPCommentOperation.h": "Apps/Diamond/Editor/EditorMCP/EditorMCP/DEMCPCommentOperation.h",
@@ -1818,6 +1820,7 @@
    "kind": "objc",
    "autoglob": true,
    "srcs": [
+    "Apps/Diamond/Editor/EditorUI/EditorUI/Controllers/DEDesignChatViewController.mm",
     "Apps/Diamond/Editor/EditorUI/EditorUI/Controllers/DEEditorToolbarController.mm",
     "Apps/Diamond/Editor/EditorUI/EditorUI/Controllers/DEEditorViewController.mm",
     "Apps/Diamond/Editor/EditorUI/EditorUI/Controllers/DEEditorWindow.mm",
@@ -1921,6 +1924,8 @@
     "QuartzCore"
    ],
    "deps": [
+    "AIGenerationProviderLib",
+    "EditorMCP",
     "DEReportObjC",
     "ModelSupport",
     "Common",
@@ -9400,6 +9405,7 @@
   "EditorMCPTests": {
    "type": "test",
    "srcs": [
+    "Apps/Diamond/Editor/EditorMCP/EditorMCPTests/DEDesignChatTests.mm",
     "Apps/Diamond/Editor/EditorMCP/EditorMCPTests/DEMCPChangesSinceTests.mm",
     "Apps/Diamond/Editor/EditorMCP/EditorMCPTests/DEMCPCommentTests.mm",
     "Apps/Diamond/Editor/EditorMCP/EditorMCPTests/DEMCPComponentTests.mm",
