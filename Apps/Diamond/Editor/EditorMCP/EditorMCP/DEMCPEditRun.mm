@@ -335,40 +335,41 @@ static NSString *const kDEMCPNameIdentifierKey = @"identifier";
   }
   CGFloat y = std::ceil(anchor.y);
   const CGFloat startX = std::floor(anchor.x) - 12;
-  CGFloat x = startX;
-  CGFloat rowHeight = 0;
   NSMutableDictionary<NSNumber *, DEPatchInstance *> *const updates = [NSMutableDictionary dictionary];
-  for (NSUInteger index = 0; index < unplaced.count; index++) {
-    DEPatchInstance *const patch = unplaced[index];
-    DEPatchViewLayout *const layout = layouts[patch.identifier];
-    const CGSize size = layout ? layout.frame.size : CGSizeZero;
-    CGRect frame = CGRectMake(
-      x, y, MAX(1, std::ceil(size.width / DEGraphGrid.width)), MAX(1, std::ceil(size.height / DEGraphGrid.height)));
-    if (layout) {
-      BOOL moved;
-      do {
-        moved = NO;
-        for (NSValue *value in occupied) {
-          const CGRect obstacle = value.rectValue;
-          if (CGRectIntersectsRect(CGRectInset(frame, -columnGap, -rowGap), obstacle)) {
-            frame.origin.x = std::ceil(CGRectGetMaxX(obstacle)) + columnGap;
-            moved = YES;
-          }
+  for (NSUInteger start = 0; start < unplaced.count; start += columns) {
+    const NSUInteger count = MIN(columns, unplaced.count - start);
+    CGRect frames[columns];
+    CGFloat x = startX;
+    CGFloat rowHeight = 0;
+    for (NSUInteger column = 0; column < count; column++) {
+      DEPatchViewLayout *const layout = layouts[unplaced[start + column].identifier];
+      const CGSize size = layout ? layout.frame.size : CGSizeZero;
+      frames[column] = CGRectMake(
+        x, 0, MAX(1, std::ceil(size.width / DEGraphGrid.width)), MAX(1, std::ceil(size.height / DEGraphGrid.height)));
+      x = CGRectGetMaxX(frames[column]) + columnGap;
+      rowHeight = MAX(rowHeight, frames[column].size.height);
+    }
+    const CGFloat rowWidth = x - columnGap - startX;
+    BOOL moved;
+    do {
+      moved = NO;
+      for (NSValue *value in occupied) {
+        const CGRect obstacle = value.rectValue;
+        if (CGRectIntersectsRect(CGRectInset(CGRectMake(startX, y, rowWidth, rowHeight), -columnGap, -rowGap),
+                                 obstacle)) {
+          y = std::ceil(CGRectGetMaxY(obstacle)) + rowGap;
+          moved = YES;
         }
-      } while (moved);
+      }
+    } while (moved);
+    for (NSUInteger column = 0; column < count; column++) {
+      DEPatchInstance *const patch = unplaced[start + column];
+      const CGPoint position = CGPointMake(frames[column].origin.x, y);
+      DEPatchEditorData *const data =
+        [[(patch.editorData ?: [DEPatchEditorData emptyRootEditorData]) withPosition:position] withNeedsAutoLayout:NO];
+      updates[@(patch.identifier)] = [patch modelByApplyingEditorData:data];
     }
-    DEPatchEditorData *const data =
-      [[(patch.editorData ?: [DEPatchEditorData emptyRootEditorData]) withPosition:frame.origin]
-        withNeedsAutoLayout:NO];
-    updates[@(patch.identifier)] = [patch modelByApplyingEditorData:data];
-    if ((index + 1) % columns == 0) {
-      x = startX;
-      y += MAX(rowHeight, frame.size.height) + rowGap;
-      rowHeight = 0;
-    } else {
-      x = CGRectGetMaxX(frame) + columnGap;
-      rowHeight = MAX(rowHeight, frame.size.height);
-    }
+    y += rowHeight + rowGap;
   }
   return updates.count ? [self insert:[self insertionModelForContainer:[container modelWithUpdates:updates]]] : nil;
 }

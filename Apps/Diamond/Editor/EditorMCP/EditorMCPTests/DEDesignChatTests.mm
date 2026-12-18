@@ -316,6 +316,57 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
   [self waitForExpectations:@[ finished ] timeout:5];
 }
 
+- (void)testFollowUpBatchUsesNextRowInsteadOfMovingRightOfExistingGraph
+{
+  DTComposition composition(1000);
+  NSError *error = nil;
+  DETestEditor *const editor = [DETestEditor editorFromTestComposition:composition test:self error:&error];
+  XCTAssertNotNil(editor, @"%@", error);
+  DEModelController *const model = editor.editor.modelController;
+  DEDesignChatTool const tool = DEDesignChatDocumentTools(model, ^{
+    return model.composition.root.identifier;
+  });
+  XCTestExpectation *const firstBatch = [self expectationWithDescription:@"first row placed"];
+  NSArray *const firstOperations = @[
+    @{@"op" : @"addPatch", @"prototype" : @"builtin.switch", @"as" : @"toggle", @"position" : @ {@"x" : @0, @"y" : @0}}
+  ];
+  tool(@"edit_design", @{@"revision" : @(model.revision), @"operations" : firstOperations}, ^(NSDictionary *result) {
+    XCTAssertNil(result[@"error"], @"%@", result[@"error"]);
+    [firstBatch fulfill];
+  });
+  [self waitForExpectations:@[ firstBatch ] timeout:5];
+
+  DEPatchContainer *const before = model.composition.root;
+  XCTestExpectation *const followUp = [self expectationWithDescription:@"follow-up row placed"];
+  NSString *const title = [@"" stringByPaddingToLength:36 withString:@"W" startingAtIndex:0];
+  NSArray *const operations =
+    @[ @{@"op" : @"addPatch", @"prototype" : @"builtin.classicAnimation", @"as" : @"scale", @"name" : title} ];
+  tool(@"edit_design", @{@"revision" : @(model.revision), @"operations" : operations}, ^(NSDictionary *result) {
+    XCTAssertNil(result[@"error"], @"%@", result[@"error"]);
+    DEPatchContainer *const after = model.composition.root;
+    DIdentifierDictionary<DEPatchViewLayout *> *const layouts = [model patchLayoutsForContainer:after];
+    DEPatchViewLayout *newLayout = nil;
+    CGRect existing = CGRectNull;
+    for (DEPatchInstance *patch in after.patchGraph.patches) {
+      DEPatchViewLayout *const layout = layouts[patch.identifier];
+      if ([before.patchGraph findPatchWithIdentifier:patch.identifier]) {
+        if (layout) {
+          existing = CGRectUnion(existing, layout.frame);
+        }
+      } else {
+        newLayout = layout;
+      }
+    }
+    XCTAssertNotNil(newLayout);
+    XCTAssertFalse(CGRectIsNull(existing));
+    XCTAssertLessThan(CGRectGetMinX(newLayout.frame), CGRectGetMinX(existing));
+    XCTAssertGreaterThan(CGRectGetMinY(newLayout.frame), CGRectGetMaxY(existing));
+    XCTAssertFalse(CGRectIntersectsRect(newLayout.frame, existing));
+    [followUp fulfill];
+  });
+  [self waitForExpectations:@[ followUp ] timeout:5];
+}
+
 - (void)testFadingCardRendersAtFullOpacityBeforeAnyTap
 {
   DTComposition composition(1000);
