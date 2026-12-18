@@ -144,6 +144,7 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
     return nil;
   }
   self.clipsToBounds = NO;
+  self.wantsLayer = YES;
   _identifiers = [NSMutableArray array];
   _text = [NSMutableDictionary dictionary];
   _users = [NSMutableSet set];
@@ -151,7 +152,6 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
   _scroll.drawsBackground = NO;
   _scroll.hasVerticalScroller = YES;
   _scroll.autohidesScrollers = YES;
-  _scroll.contentView.postsBoundsChangedNotifications = YES;
   _collection = [DEChatTranscriptCollection new];
   _collection.autoresizingMask = NSViewWidthSizable;
   _collection.backgroundColors = @[ NSColor.clearColor ];
@@ -160,6 +160,7 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
   _collection.collectionViewLayout = _transcriptLayout;
   [_collection registerClass:DEChatTranscriptItem.class forItemWithIdentifier:DEChatBubbleIdentifier];
   _scroll.documentView = _collection;
+  _scroll.contentView.postsBoundsChangedNotifications = YES;
   [self addSubview:_scroll];
 
   __weak DEDesignChatTranscriptView *const weakSelf = self;
@@ -186,7 +187,7 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
   _jump.font = [NSFont systemFontOfSize:26];
   _jump.wantsLayer = YES;
   _jump.hidden = YES;
-  [self addSubview:_jump];
+  [self addSubview:_jump positioned:NSWindowAbove relativeTo:_scroll];
   [NSNotificationCenter.defaultCenter addObserver:self
                                          selector:@selector(_updateJumpVisibility:)
                                              name:NSViewBoundsDidChangeNotification
@@ -206,6 +207,7 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
     [_transcriptLayout invalidateLayout];
   }
   _jump.frame = NSMakeRect((NSWidth(self.bounds) - 34) / 2, MAX(0, NSHeight(self.bounds) - 46), 34, 34);
+  [self _updateJumpVisibility:nil];
 }
 
 - (BOOL)isUserMessageAtIndex:(NSUInteger)index
@@ -229,7 +231,7 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
 
 - (void)_updateJumpVisibility:(NSNotification *)notification
 {
-  const CGFloat distance = [self _bottomOffset] - NSMinY(_scroll.contentView.bounds);
+  const CGFloat distance = NSMaxY(_collection.bounds) - NSMaxY(_scroll.documentVisibleRect);
   const BOOL showing = distance > (_jumpVisible ? 8 : 140);
   if (showing == _jumpVisible) {
     return;

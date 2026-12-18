@@ -153,6 +153,51 @@
   [self waitForExpectationsWithTimeout:3 handler:nil];
 }
 
+- (void)testScrollToBottomButtonTracksClipViewScrolling
+{
+  DEDesignChatTranscriptView *const transcript =
+    [[DEDesignChatTranscriptView alloc] initWithFrame:NSMakeRect(0, 0, 320, 380)];
+  [transcript appendMessage:@"What would you like to make?" user:NO launchRectInWindow:NSZeroRect];
+  NSString *const prompt = [@"" stringByPaddingToLength:5129
+                                             withString:@"Make a card that fades on tap. "
+                                        startingAtIndex:0];
+  [transcript appendMessage:prompt user:YES launchRectInWindow:NSZeroRect];
+  [transcript appendMessage:@"The card now fades out on tap." user:NO launchRectInWindow:NSZeroRect];
+  NSWindow *const window = [[NSWindow alloc] initWithContentRect:transcript.frame
+                                                       styleMask:NSWindowStyleMaskBorderless
+                                                         backing:NSBackingStoreBuffered
+                                                           defer:NO];
+  [window.contentView addSubview:transcript];
+  [window.contentView layoutSubtreeIfNeeded];
+
+  NSScrollView *const scroll = (NSScrollView *)transcript.subviews.firstObject;
+  NSButton *const jump = (NSButton *)transcript.subviews.lastObject;
+  NSClipView *const clip = scroll.contentView;
+  const CGFloat bottom = NSHeight(scroll.documentView.frame) - NSHeight(clip.bounds);
+  XCTAssertGreaterThan(bottom, 140);
+  XCTAssertTrue(clip.postsBoundsChangedNotifications);
+  [clip scrollToPoint:NSMakePoint(0, 0)];
+  XCTAssertEqualWithAccuracy(NSMinY(clip.bounds), 0, 1);
+  XCTAssertFalse(jump.hidden);
+  const NSPoint center = NSMakePoint(NSMidX(jump.frame), NSMidY(jump.frame));
+  XCTAssertTrue(NSPointInRect(center, transcript.visibleRect));
+  const NSPoint hitPoint = [transcript convertPoint:center toView:transcript.superview];
+  XCTAssertEqual([transcript hitTest:hitPoint], jump);
+  [clip scrollToPoint:NSMakePoint(0, bottom - 60)];
+  XCTAssertFalse(jump.hidden);
+
+  [jump performClick:nil];
+  XCTestExpectation *const reachedBottom = [self expectationWithDescription:@"Jump reaches bottom and hides"];
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    XCTAssertEqualWithAccuracy(NSMinY(clip.bounds), bottom, 1);
+    XCTAssertTrue(jump.hidden);
+    [clip scrollToPoint:NSMakePoint(0, bottom - 60)];
+    XCTAssertTrue(jump.hidden);
+    [reachedBottom fulfill];
+  });
+  [self waitForExpectationsWithTimeout:3 handler:nil];
+}
+
 - (void)testReplyBelowLongPromptScrollsIntoView
 {
   DEDesignChatTranscriptView *const transcript =

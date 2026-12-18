@@ -318,23 +318,29 @@ static NSString *const kDEMCPNameIdentifierKey = @"identifier";
   DIdentifierDictionary<DEPatchViewLayout *> *const layouts = [_modelController patchLayoutsForContainer:container];
   NSMutableArray<NSValue *> *const occupied = [NSMutableArray array];
   NSMutableArray<DEPatchInstance *> *const unplaced = [NSMutableArray array];
+  CGRect existingBounds = CGRectNull;
   for (DEPatchInstance *patch in container.patchGraph.patches) {
     DEPatchViewLayout *const layout = layouts[patch.identifier];
-    if ([_explicitPositions containsObject:@(patch.identifier)] ||
-        [before.patchGraph findPatchWithIdentifier:patch.identifier]) {
-      if (layout) {
+    const BOOL existing = [before.patchGraph findPatchWithIdentifier:patch.identifier] != nil;
+    if (existing || [_explicitPositions containsObject:@(patch.identifier)]) {
+      if (layout && !CGRectIsEmpty(layout.frame)) {
         const CGRect frame = layout.frame;
-        [occupied addObject:[NSValue valueWithRect:CGRectMake(frame.origin.x / DEGraphGrid.width,
-                                                              frame.origin.y / DEGraphGrid.height,
-                                                              frame.size.width / DEGraphGrid.width,
-                                                              frame.size.height / DEGraphGrid.height)]];
+        const CGRect gridFrame = CGRectMake(frame.origin.x / DEGraphGrid.width,
+                                            frame.origin.y / DEGraphGrid.height,
+                                            frame.size.width / DEGraphGrid.width,
+                                            frame.size.height / DEGraphGrid.height);
+        [occupied addObject:[NSValue valueWithRect:gridFrame]];
+        if (existing) {
+          existingBounds = CGRectUnion(existingBounds, gridFrame);
+        }
       }
     } else if (layout || patch.isLayer) {
       [unplaced addObject:patch];
     }
   }
-  CGFloat y = std::ceil(anchor.y);
-  const CGFloat startX = std::floor(anchor.x) - 12;
+  const BOOL hasExistingGraph = !CGRectIsNull(existingBounds);
+  CGFloat y = hasExistingGraph ? std::ceil(CGRectGetMaxY(existingBounds)) + rowGap : std::ceil(anchor.y);
+  const CGFloat startX = hasExistingGraph ? std::floor(CGRectGetMinX(existingBounds)) : std::floor(anchor.x) - 12;
   NSMutableDictionary<NSNumber *, DEPatchInstance *> *const updates = [NSMutableDictionary dictionary];
   for (NSUInteger start = 0; start < unplaced.count; start += columns) {
     const NSUInteger count = MIN(columns, unplaced.count - start);
@@ -355,9 +361,11 @@ static NSString *const kDEMCPNameIdentifierKey = @"identifier";
       moved = NO;
       for (NSValue *value in occupied) {
         const CGRect obstacle = value.rectValue;
-        if (CGRectIntersectsRect(CGRectInset(CGRectMake(startX, y, rowWidth, rowHeight), -columnGap, -rowGap),
+        const CGFloat belowObstacle = std::ceil(CGRectGetMaxY(obstacle)) + rowGap;
+        if (belowObstacle > y &&
+            CGRectIntersectsRect(CGRectInset(CGRectMake(startX, y, rowWidth, rowHeight), -columnGap, -rowGap),
                                  obstacle)) {
-          y = std::ceil(CGRectGetMaxY(obstacle)) + rowGap;
+          y = belowObstacle;
           moved = YES;
         }
       }

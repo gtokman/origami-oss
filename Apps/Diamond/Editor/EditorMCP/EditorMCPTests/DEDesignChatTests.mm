@@ -340,6 +340,9 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
   [self waitForExpectations:@[ firstBatch ] timeout:5];
 
   DEPatchContainer *const before = model.composition.root;
+  id const coordinator = OCMProtocolMock(@protocol(DEPatchLayoutCoordinator));
+  OCMStub([coordinator centerInsertionPoint]).andReturn(CGPointMake(120, 90));
+  editor.editor.patchLayoutCoordinator = coordinator;
   XCTestExpectation *const followUp = [self expectationWithDescription:@"follow-up row placed"];
   NSString *const title = [@"" stringByPaddingToLength:36 withString:@"W" startingAtIndex:0];
   NSArray *const operations =
@@ -362,8 +365,9 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
     }
     XCTAssertNotNil(newLayout);
     XCTAssertFalse(CGRectIsNull(existing));
-    XCTAssertLessThan(CGRectGetMinX(newLayout.frame), CGRectGetMinX(existing));
+    XCTAssertEqualWithAccuracy(CGRectGetMinX(newLayout.frame), CGRectGetMinX(existing), DEGraphGrid.width);
     XCTAssertGreaterThan(CGRectGetMinY(newLayout.frame), CGRectGetMaxY(existing));
+    XCTAssertLessThanOrEqual(CGRectGetMinY(newLayout.frame) - CGRectGetMaxY(existing), 3 * DEGraphGrid.height);
     XCTAssertFalse(CGRectIntersectsRect(newLayout.frame, existing));
     [followUp fulfill];
   });
