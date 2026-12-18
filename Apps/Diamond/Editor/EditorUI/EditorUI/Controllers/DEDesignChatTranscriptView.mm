@@ -220,6 +220,8 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
   NSMutableArray<NSString *> *_messages;
   NSMutableIndexSet *_users;
   BOOL _thinking;
+  BOOL _thinkingPending;
+  NSIndexPath *_pendingReplyPath;
   NSButton *_jump;
   BOOL _jumpVisible;
   NSTimer *_motion;
@@ -282,7 +284,7 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
                                              name:NSViewBoundsDidChangeNotification
                                            object:_scroll.contentView];
   [NSNotificationCenter.defaultCenter addObserver:self
-                                         selector:@selector(_interruptMotion:)
+                                         selector:@selector(_willStartLiveScroll:)
                                              name:NSScrollViewWillStartLiveScrollNotification
                                            object:_scroll];
   return self;
@@ -397,7 +399,7 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
   }
 }
 
-- (void)_interruptMotion:(NSNotification *)notification
+- (void)_interruptMotion
 {
   [_motion invalidate];
   _motion = nil;
@@ -409,6 +411,27 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
   _flyingBubble = nil;
 }
 
+- (void)_finishMotionRevealingMessages:(BOOL)reveal
+{
+  [self _interruptMotion];
+  if (_thinkingPending) {
+    [self _insertThinkingRevealing:reveal];
+  }
+  if (_pendingReplyPath) {
+    NSIndexPath *const path = _pendingReplyPath;
+    _pendingReplyPath = nil;
+    if (reveal) {
+      [self _revealMessageIfBelowViewportAtIndexPath:path];
+      [self _animateReplyAtIndexPath:path];
+    }
+  }
+}
+
+- (void)_willStartLiveScroll:(NSNotification *)notification
+{
+  [self _finishMotionRevealingMessages:NO];
+}
+
 - (void)_setOffset:(CGFloat)y
 {
   [_scroll.contentView scrollToPoint:NSMakePoint(0, y)];
@@ -418,7 +441,7 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
 
 - (void)_jumpToBottom:(id)sender
 {
-  [self _interruptMotion:nil];
+  [self _finishMotionRevealingMessages:NO];
   const CGFloat destination = NSMinY(_scroll.contentView.bounds) + [self _distanceToDocumentBottom];
   if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
     [self _setOffset:destination];
@@ -444,16 +467,12 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
 {
   NSCollectionViewLayoutAttributes *const attributes =
     [_collection.collectionViewLayout layoutAttributesForItemAtIndexPath:path];
-  if (attributes && NSMinY(attributes.frame) >= NSMaxY(_collection.visibleRect)) {
-    [self _interruptMotion:nil];
-    [self _setOffset:MIN([self _bottomOffset], NSMinY(attributes.frame))];
-  }
-}
-
-- (void)_revealThinkingIfReady
-{
-  if (_thinking && !_motion) {
-    [self _revealMessageIfBelowViewportAtIndexPath:[NSIndexPath indexPathForItem:_messages.count inSection:0]];
+  const NSRect visible = _collection.visibleRect;
+  if (attributes && NSMinY(attributes.frame) >= NSMaxY(visible)) {
+    const CGFloat revealHeight = MIN(NSHeight(attributes.frame), NSHeight(visible) / 2);
+    const CGFloat delta = NSMinY(attributes.frame) + revealHeight - NSMaxY(visible);
+    [self _setOffset:MIN([self _bottomOffset], NSMinY(_scroll.contentView.bounds) + delta)];
+    [_collection layoutSubtreeIfNeeded];
   }
 }
 
@@ -485,23 +504,45 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
 
 - (void)showThinking
 {
-  if (_thinking || ![self isUserMessageAtIndex:_messages.count - 1]) {
+  if (_thinking || _thinkingPending || ![self isUserMessageAtIndex:_messages.count - 1]) {
     return;
   }
+  if (_motion) {
+    _thinkingPending = YES;
+    return;
+  }
+  [self _insertThinkingRevealing:YES];
+}
+
+- (void)_insertThinkingRevealing:(BOOL)reveal
+{
+  _thinkingPending = NO;
   _thinking = YES;
+  NSIndexPath *const path = [NSIndexPath indexPathForItem:_messages.count inSection:0];
   if (self.window) {
-    NSIndexPath *const path = [NSIndexPath indexPathForItem:_messages.count inSection:0];
     [_collection insertItemsAtIndexPaths:[NSSet setWithObject:path]];
   } else {
     [_collection reloadData];
   }
   [_collection layoutSubtreeIfNeeded];
-  [self _revealThinkingIfReady];
+  if (reveal) {
+    [self _revealMessageIfBelowViewportAtIndexPath:path];
+  }
+  if (!NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+    CALayer *const layer = [_collection itemAtIndexPath:path].view.layer;
+    CABasicAnimation *const fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    fade.fromValue = @0;
+    fade.toValue = @1;
+    fade.duration = 0.18;
+    fade.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+    [layer addAnimation:fade forKey:@"thinkingFade"];
+  }
   [self _updateJumpVisibility:nil];
 }
 
 - (void)dismissThinking
 {
+  _thinkingPending = NO;
   if (!_thinking) {
     return;
   }
@@ -527,7 +568,7 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
   const BOOL flight = animated && user && !NSIsEmptyRect(launchRect);
   if (user) {
     [self dismissThinking];
-    [self _interruptMotion:nil];
+    [self _finishMotionRevealingMessages:NO];
   }
   const BOOL replacesThinking = !user && _thinking;
   NSIndexPath *const path = [NSIndexPath indexPathForItem:_messages.count inSection:0];
@@ -539,6 +580,7 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
   }
   void (^const append)(void) = ^{
     _thinking = NO;
+    _thinkingPending = NO;
     [_messages addObject:text];
     if (user) {
       [_users addIndex:path.item];
@@ -573,6 +615,10 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
   [_collection layoutSubtreeIfNeeded];
   if (user) {
     [self _scrollToSentMessage:path text:text launchRect:launchRect animated:animated flight:flight];
+  } else if (_motion && animated &&
+             NSMinY([_collection.collectionViewLayout layoutAttributesForItemAtIndexPath:path].frame) >=
+               NSMaxY(_collection.visibleRect)) {
+    _pendingReplyPath = path;
   } else {
     [self _revealMessageIfBelowViewportAtIndexPath:path];
     if (animated) {
@@ -591,7 +637,7 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
   NSCollectionViewLayoutAttributes *const attributes =
     [_collection.collectionViewLayout layoutAttributesForItemAtIndexPath:path];
   if (!attributes) {
-    [self _interruptMotion:nil];
+    [self _interruptMotion];
     return;
   }
   const CGFloat from = NSMinY(_scroll.contentView.bounds);
@@ -659,8 +705,7 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
                                        if (elapsed >= DEChatInsertionDuration) {
                                          [owner _setOffset:to];
                                          [owner->_collection layoutSubtreeIfNeeded];
-                                         [owner _interruptMotion:nil];
-                                         [owner _revealThinkingIfReady];
+                                         [owner _finishMotionRevealingMessages:YES];
                                          return;
                                        }
                                        const CGFloat scrollProgress =

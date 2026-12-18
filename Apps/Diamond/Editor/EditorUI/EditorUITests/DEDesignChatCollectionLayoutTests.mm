@@ -291,6 +291,11 @@
   [transcript appendMessage:@"Make a card." user:YES launchRectInWindow:launch];
   [transcript showThinking];
 
+  NSScrollView *const scroll = (NSScrollView *)transcript.subviews.firstObject;
+  NSCollectionView *const collection = (NSCollectionView *)scroll.documentView;
+  NSIndexPath *const thinkingPath = [NSIndexPath indexPathForItem:2 inSection:0];
+  XCTAssertEqual([collection numberOfItemsInSection:0], 2);
+  XCTAssertNil([collection itemAtIndexPath:thinkingPath]);
   NSView *const flight = transcript.subviews.lastObject;
   CAKeyframeAnimation *const animation = (CAKeyframeAnimation *)[flight.layer animationForKey:@"sendFlight"];
   XCTAssertNotNil(animation);
@@ -304,12 +309,11 @@
 
   XCTestExpectation *const landed = [self expectationWithDescription:@"Send flight landed without a reply"];
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 800 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-    NSScrollView *const scroll = (NSScrollView *)transcript.subviews.firstObject;
-    NSCollectionView *const collection = (NSCollectionView *)scroll.documentView;
     NSCollectionViewItem *const item = [collection itemAtIndexPath:[NSIndexPath indexPathForItem:1 inSection:0]];
     XCTAssertNotNil(item);
     XCTAssertFalse(item.view.hidden);
     XCTAssertNil(flight.superview);
+    XCTAssertEqualObjects([collection itemAtIndexPath:thinkingPath].identifier, @"DEDesignChatThinking");
     XCTAssertEqualWithAccuracy(
       NSMinY([transcript convertRect:item.view.frame fromView:collection]), NSMinY(landing), 1);
     [landed fulfill];
@@ -373,6 +377,9 @@
 
 - (void)testThinkingBelowLongPromptScrollsIntoViewAfterSend
 {
+  if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+    XCTSkip(@"Reduce Motion is enabled");
+  }
   DEDesignChatTranscriptView *const transcript =
     [[DEDesignChatTranscriptView alloc] initWithFrame:NSMakeRect(0, 0, 320, 240)];
   NSWindow *const window = [[NSWindow alloc] initWithContentRect:transcript.frame
@@ -391,18 +398,61 @@
   const NSRect before = collection.visibleRect;
   [transcript showThinking];
   NSIndexPath *const path = [NSIndexPath indexPathForItem:2 inSection:0];
-  NSCollectionViewLayoutAttributes *const thinking =
-    [collection.collectionViewLayout layoutAttributesForItemAtIndexPath:path];
-  XCTAssertNotNil(thinking);
-  XCTAssertGreaterThanOrEqual(NSMinY(thinking.frame), NSMaxY(before));
-
-  XCTestExpectation *const indicatorVisible = [self expectationWithDescription:@"Thinking is visible after sending"];
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 800 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+  NSIndexPath *const promptPath = [NSIndexPath indexPathForItem:1 inSection:0];
+  XCTAssertEqual([collection numberOfItemsInSection:0], 2);
+  NSPredicate *const indicatorFading = [NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) {
     NSCollectionViewItem *const item = [collection itemAtIndexPath:path];
+    CABasicAnimation *const fade = (CABasicAnimation *)[item.view.layer animationForKey:@"thinkingFade"];
+    if (!fade) {
+      return NO;
+    }
     XCTAssertEqualObjects(item.identifier, @"DEDesignChatThinking");
-    XCTAssertGreaterThan(NSMinY(collection.visibleRect), NSMinY(before));
-    XCTAssertTrue(NSIntersectsRect(item.view.frame, collection.visibleRect));
-    [indicatorVisible fulfill];
+    XCTAssertEqualObjects(fade.fromValue, @0);
+    XCTAssertEqualObjects(fade.toValue, @1);
+    XCTAssertEqualWithAccuracy(fade.duration, 0.18, 0.001);
+    const NSRect visible = collection.visibleRect;
+    const NSRect promptFrame = [collection.collectionViewLayout layoutAttributesForItemAtIndexPath:promptPath].frame;
+    XCTAssertGreaterThanOrEqual(NSMinY(item.view.frame), NSMaxY(before));
+    XCTAssertGreaterThan(NSMaxY(promptFrame), NSMinY(visible));
+    XCTAssertEqualWithAccuracy(NSMaxY(item.view.frame), NSMaxY(visible), 1);
+    return YES;
+  }];
+  [self expectationForPredicate:indicatorFading evaluatedWithObject:nil handler:nil];
+  [self waitForExpectationsWithTimeout:3 handler:nil];
+}
+
+- (void)testReplyBeforeFlightLandsSkipsThinking
+{
+  if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+    XCTSkip(@"Reduce Motion is enabled");
+  }
+  DEDesignChatTranscriptView *const transcript =
+    [[DEDesignChatTranscriptView alloc] initWithFrame:NSMakeRect(0, 0, 320, 240)];
+  NSWindow *const window = [[NSWindow alloc] initWithContentRect:transcript.frame
+                                                       styleMask:NSWindowStyleMaskBorderless
+                                                         backing:NSBackingStoreBuffered
+                                                           defer:NO];
+  [window.contentView addSubview:transcript];
+  [transcript appendMessage:@"What would you like to make?" user:NO launchRectInWindow:NSZeroRect];
+  const NSRect launch = [transcript convertRect:NSMakeRect(15, 248, 10, 18) toView:nil];
+  NSString *const prompt = [@"" stringByPaddingToLength:2500 withString:@"Make a card. " startingAtIndex:0];
+  [transcript appendMessage:prompt user:YES launchRectInWindow:launch];
+  [transcript showThinking];
+  NSView *const flight = transcript.subviews.lastObject;
+  NSScrollView *const scroll = (NSScrollView *)transcript.subviews.firstObject;
+  NSCollectionView *const collection = (NSCollectionView *)scroll.documentView;
+  [transcript appendMessage:@"The card is ready." user:NO launchRectInWindow:NSZeroRect];
+  XCTAssertNotNil(flight.superview);
+  XCTAssertEqual([collection numberOfItemsInSection:0], 3);
+
+  XCTestExpectation *const landed = [self expectationWithDescription:@"The reply replaces pending thinking"];
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 800 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    XCTAssertNil(flight.superview);
+    XCTAssertEqual([collection numberOfItemsInSection:0], 3);
+    NSCollectionViewItem *const reply = [collection itemAtIndexPath:[NSIndexPath indexPathForItem:2 inSection:0]];
+    XCTAssertEqualObjects(reply.identifier, @"DEDesignChatBubble");
+    XCTAssertEqualWithAccuracy(NSMaxY(reply.view.frame), NSMaxY(collection.visibleRect), 1);
+    [landed fulfill];
   });
   [self waitForExpectationsWithTimeout:3 handler:nil];
 }
@@ -427,6 +477,11 @@
   XCTAssertGreaterThanOrEqual(replyTop, NSMaxY(before));
   XCTAssertLessThanOrEqual(NSMinY(collection.visibleRect), replyTop);
   XCTAssertGreaterThan(NSMaxY(collection.visibleRect), replyTop);
+  const NSRect promptFrame =
+    [collection.collectionViewLayout layoutAttributesForItemAtIndexPath:[NSIndexPath indexPathForItem:0 inSection:0]]
+      .frame;
+  XCTAssertGreaterThan(NSMaxY(promptFrame), NSMinY(collection.visibleRect));
+  XCTAssertEqualWithAccuracy(NSMaxY(reply.frame), NSMaxY(collection.visibleRect), 1);
 }
 
 @end
