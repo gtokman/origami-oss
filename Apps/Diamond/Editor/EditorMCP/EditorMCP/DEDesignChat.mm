@@ -8,7 +8,10 @@
 #import <EditorMCP/DEMCPContainerRead.h>
 #import <EditorMCP/DEMCPDescribeTool.h>
 #import <EditorMCP/DEMCPEditTool.h>
+#import <EditorUtils/DEPatchLayoutCoordinator.h>
 #import <Model/DEComposition.h>
+#import <Model/DEPatchEditorData.h>
+#import <Model/DEPatchGraph.h>
 #import <Utils/DESafeAccess.h>
 
 NSString *const DEDesignChatCredentialIdentifier = @"origami-design-chat-vercel";
@@ -56,6 +59,7 @@ NSDictionary<NSString *, id> *DEDesignChatEditArguments(NSDictionary<NSString *,
         return DEChatError(@"Provide a prototype and an alias without a dollar sign or period.");
       }
       NSMutableDictionary *const add = [@ {@"op" : @"add", @"prototype" : prototype, @"as" : alias} mutableCopy];
+      add[@"position"] = operation[@"position"];
       if (NSString *const name = DEChatString(operation[@"name"])) {
         add[@"name"] = name;
       }
@@ -104,8 +108,10 @@ NSDictionary<NSString *, id> *DEDesignChatEditArguments(NSDictionary<NSString *,
           @"addAnimation needs an alias, driver, target, type, positive duration and a curve option label.");
       }
       NSString *const animation = [@"$" stringByAppendingString:alias];
-      [translated
-        addObject:@ {@"op" : @"add", @"prototype" : @"builtin.classicAnimation", @"type" : type, @"as" : alias}];
+      NSMutableDictionary *const add =
+        [@ {@"op" : @"add", @"prototype" : @"builtin.classicAnimation", @"type" : type, @"as" : alias} mutableCopy];
+      add[@"position"] = operation[@"position"];
+      [translated addObject:add];
       [translated addObject:@{
         @"op" : @"set",
         @"id" : animation,
@@ -121,6 +127,66 @@ NSDictionary<NSString *, id> *DEDesignChatEditArguments(NSDictionary<NSString *,
     @"description" : DEChatString(arguments[@"description"]) ?: @"AI Design Edit",
     @"operations" : translated,
   };
+}
+
+static NSArray *DEChatPlaceAdds(NSArray<NSDictionary *> *operations, DEPatchContainer *container, DEEditor *editor)
+{
+  constexpr CGFloat columnWidth = 30;
+  constexpr CGFloat rowHeight = 12;
+  constexpr NSUInteger columnCount = 3;
+  NSMutableArray<NSValue *> *const occupied = [NSMutableArray array];
+  for (DEPatchInstance *patch in container.patchGraph.patches) {
+    DEPatchEditorData *const data = patch.editorData;
+    if (data && !data.hidden && patch.type != DEPatchTypeLayer) {
+      [occupied addObject:[NSValue valueWithPoint:data.position]];
+    }
+  }
+  CGPoint const nearby = occupied.count ? occupied.firstObject.pointValue : CGPointZero;
+  for (NSDictionary *operation in operations) {
+    NSDictionary *const position = DESafeDictionary(operation[@"position"]);
+    NSNumber *const x = DESafeNumber(position[@"x"]);
+    NSNumber *const y = DESafeNumber(position[@"y"]);
+    if (x && y && std::isfinite(x.doubleValue) && std::isfinite(y.doubleValue)) {
+      [occupied addObject:[NSValue valueWithPoint:CGPointMake(x.doubleValue, y.doubleValue)]];
+    }
+  }
+  id<DEPatchLayoutCoordinator> const layout =
+    editor.currentContainerID == container.identifier ? editor.patchLayoutCoordinator : nil;
+  CGPoint center = layout ? layout.centerInsertionPoint : nearby;
+  if (!std::isfinite(center.x) || !std::isfinite(center.y) || std::abs(center.x) > 1e9 || std::abs(center.y) > 1e9) {
+    center = CGPointZero;
+  }
+  NSMutableArray *const placed = [NSMutableArray arrayWithCapacity:operations.count];
+  NSUInteger slot = 0;
+  for (NSDictionary *operation in operations) {
+    if (![operation[@"op"] isEqualToString:@"add"] || operation[@"position"]) {
+      [placed addObject:operation];
+      continue;
+    }
+    CGPoint position;
+    BOOL overlaps;
+    do {
+      position = CGPointMake(center.x + (static_cast<CGFloat>(slot % columnCount) - 1) * columnWidth,
+                             center.y + (slot / columnCount) * rowHeight);
+      slot++;
+      if (layout) {
+        position = [layout suggestPatchPosition:position];
+      }
+      overlaps = NO;
+      for (NSValue *point in occupied) {
+        if (std::abs(point.pointValue.x - position.x) < columnWidth &&
+            std::abs(point.pointValue.y - position.y) < rowHeight) {
+          overlaps = YES;
+          break;
+        }
+      }
+    } while (overlaps);
+    [occupied addObject:[NSValue valueWithPoint:position]];
+    NSMutableDictionary *const add = [operation mutableCopy];
+    add[@"position"] = @{@"x" : @(position.x), @"y" : @(position.y)};
+    [placed addObject:add];
+  }
+  return placed;
 }
 
 DEDesignChatTool DEDesignChatDocumentTools(DEModelController *modelController, DEIdentifier (^requestContainerID)(void))
@@ -150,6 +216,7 @@ DEDesignChatTool DEDesignChatDocumentTools(DEModelController *modelController, D
           reply(translated);
         } else {
           translated[@"container"] = container.isRoot ? @"root" : container.prototype;
+          translated[@"operations"] = DEChatPlaceAdds(translated[@"operations"], container, model.editor);
           [DEMCPEditTool editWithArguments:translated modelController:model completion:reply];
         }
         return;
@@ -202,6 +269,8 @@ static NSArray *DEChatTools(void)
   NSDictionary *const text = @ {@"type" : @"string"};
   NSDictionary *const integer = @{@"type" : @"integer", @"minimum" : @0};
   NSDictionary *const endpoint = DEChatObject(@ {@"id" : text, @"port" : text}, @[ @"id", @"port" ]);
+  NSDictionary *const number = @ {@"type" : @"number"};
+  NSDictionary *const position = DEChatObject(@ {@"x" : number, @"y" : number}, @[ @"x", @"y" ]);
   NSArray *const operations = @[
     DEChatOperation(
       @"addLayer",
@@ -210,11 +279,13 @@ static NSArray *DEChatTools(void)
         @"name" : text,
         @"as" : text,
         @"parent" : @ {@"type" : @[ @"string", @"null" ]},
+        @"position" : position,
         @"index" : integer
       },
       @[ @"prototype", @"as", @"parent", @"index" ]),
-    DEChatOperation(
-      @"addPatch", @ {@"prototype" : text, @"name" : text, @"as" : text, @"type" : text}, @[ @"prototype", @"as" ]),
+    DEChatOperation(@"addPatch",
+                    @ {@"prototype" : text, @"name" : text, @"as" : text, @"type" : text, @"position" : position},
+                    @[ @"prototype", @"as" ]),
     DEChatOperation(
       @"setProperty",
       @{@"id" : text,
@@ -229,6 +300,7 @@ static NSArray *DEChatTools(void)
         @"driver" : endpoint,
         @"target" : endpoint,
         @"type" : text,
+        @"position" : position,
         @"duration" : @ {@"type" : @"number", @"exclusiveMinimum" : @0},
         @"curve" : @ {@"type" : @"string", @"description" : @"Curve option label, e.g. Linear"}
       },
@@ -262,7 +334,8 @@ static NSString *const DEChatPrompt =
    "Some useful prototypes: builtin.layer.rectangle, builtin.layer.text, builtin.layer.interaction, builtin.switch, "
    "builtin.classicAnimation, builtin.springAnimation, builtin.transition. Layers are added with parent null (top level) "
    "or a parent layer ID, and index 0 is frontmost. Reference a newly added item as $alias. Use ports as the tools show "
-   "them, including Out[0] for an unnamed first output and Name#n for duplicate names. Values use the Origami JSON types. "
+   "them. Omit graph position {x,y} to let Origami lay out new nodes; graph positions do not move layers on the canvas. "
+   "Use Out[0] for an unnamed first output and Name#n for duplicate names. Values use the Origami JSON types. "
    "For a fade on tap, wire Interaction Tap to Switch Flip, the Switch to Classic Animation (Progress type), "
    "and the animated output to the rectangle's layer Opacity. Add an always-visible tap target or leave Interaction's "
    "Layer unset (tap anywhere), because a fully transparent layer cannot receive a tap. "

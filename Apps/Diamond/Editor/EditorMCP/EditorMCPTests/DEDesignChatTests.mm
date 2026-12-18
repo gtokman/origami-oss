@@ -8,6 +8,7 @@
 #import <EditorTestInfra/DTComposition.h>
 #import <EditorUtils/DEUndoManager.h>
 #import <Model/DEComposition.h>
+#import <Model/DEPatchEditorData.h>
 #import <Model/DEPatchGraph.h>
 #import <Model/DEPatchModel+Search.h>
 
@@ -190,6 +191,53 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
       });
       [finished fulfill];
     });
+  });
+  [self waitForExpectations:@[ finished ] timeout:5];
+}
+
+- (void)testDocumentToolsPlaceGeneratedNodesAndKeepExplicitPositions
+{
+  DTComposition composition(1000);
+  NSError *error = nil;
+  DETestEditor *const editor = [DETestEditor editorFromTestComposition:composition test:self error:&error];
+  XCTAssertNotNil(editor, @"%@", error);
+  DEModelController *const model = editor.editor.modelController;
+  DEDesignChatTool const tool = DEDesignChatDocumentTools(model, ^{
+    return model.composition.root.identifier;
+  });
+  NSMutableDictionary *const edit = [DEChatEdit(@(model.revision)) mutableCopy];
+  NSMutableArray *const operations = [edit[@"operations"] mutableCopy];
+  NSMutableDictionary *const layer = [operations[0] mutableCopy];
+  layer[@"position"] = @{@"x" : @-30, @"y" : @0};
+  operations[0] = layer;
+  edit[@"operations"] = operations;
+  XCTestExpectation *const finished = [self expectationWithDescription:@"generated graph placed"];
+  tool(@"edit_design", edit, ^(NSDictionary *result) {
+    XCTAssertNil(result[@"error"], @"%@", result[@"error"]);
+    NSSet *const prototypes = [NSSet setWithArray:@[
+      @"builtin.layer.rectangle",
+      @"builtin.layer.interaction",
+      @"builtin.switch",
+      @"builtin.classicAnimation"
+    ]];
+    NSMutableSet *const positions = [NSMutableSet set];
+    for (DEPatchInstance *patch in model.composition.root.patchGraph.patches) {
+      if (![prototypes containsObject:patch.prototype]) {
+        continue;
+      }
+      CGPoint const position = patch.editorData.position;
+      XCTAssertFalse(patch.editorData.needsAutoLayout);
+      if ([patch.prototype isEqualToString:@"builtin.layer.rectangle"]) {
+        XCTAssertEqual(position.x, -30);
+        XCTAssertEqual(position.y, 0);
+      } else {
+        XCTAssertLessThanOrEqual(fabs(position.x), 60);
+        XCTAssertLessThanOrEqual(fabs(position.y), 24);
+      }
+      [positions addObject:[NSValue valueWithPoint:position]];
+    }
+    XCTAssertEqual(positions.count, prototypes.count);
+    [finished fulfill];
   });
   [self waitForExpectations:@[ finished ] timeout:5];
 }
