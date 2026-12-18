@@ -129,7 +129,7 @@ NSDictionary<NSString *, id> *DEDesignChatEditArguments(NSDictionary<NSString *,
   };
 }
 
-static NSArray *DEChatPlaceAdds(NSArray<NSDictionary *> *operations, DEPatchContainer *container, DEEditor *editor)
+static NSArray *DEChatPlaceNodes(NSArray<NSDictionary *> *operations, DEPatchContainer *container, DEEditor *editor)
 {
   constexpr CGFloat columnWidth = 30;
   constexpr CGFloat rowHeight = 12;
@@ -156,13 +156,8 @@ static NSArray *DEChatPlaceAdds(NSArray<NSDictionary *> *operations, DEPatchCont
   if (!std::isfinite(center.x) || !std::isfinite(center.y) || std::abs(center.x) > 1e9 || std::abs(center.y) > 1e9) {
     center = CGPointZero;
   }
-  NSMutableArray *const placed = [NSMutableArray arrayWithCapacity:operations.count];
-  NSUInteger slot = 0;
-  for (NSDictionary *operation in operations) {
-    if (![operation[@"op"] isEqualToString:@"add"] || operation[@"position"]) {
-      [placed addObject:operation];
-      continue;
-    }
+  __block NSUInteger slot = 0;
+  NSDictionary * (^const nextPosition)(void) = ^{
     CGPoint position;
     BOOL overlaps;
     do {
@@ -182,10 +177,40 @@ static NSArray *DEChatPlaceAdds(NSArray<NSDictionary *> *operations, DEPatchCont
       }
     } while (overlaps);
     [occupied addObject:[NSValue valueWithPoint:position]];
-    NSMutableDictionary *const add = [operation mutableCopy];
-    add[@"position"] = @{@"x" : @(position.x), @"y" : @(position.y)};
-    [placed addObject:add];
+    return @{@"x" : @(position.x), @"y" : @(position.y)};
+  };
+  NSMutableArray<NSDictionary *> *const placed = [operations mutableCopy];
+  for (NSUInteger index = 0; index < operations.count; index++) {
+    NSDictionary *const operation = operations[index];
+    if ([operation[@"op"] isEqualToString:@"add"] && !operation[@"position"]) {
+      NSMutableDictionary *const add = [operation mutableCopy];
+      add[@"position"] = nextPosition();
+      placed[index] = add;
+    }
   }
+  NSMutableIndexSet *const bindingOperations = [NSMutableIndexSet indexSet];
+  NSUInteger bindingCount = 0;
+  for (NSUInteger index = 0; index < operations.count; index++) {
+    NSDictionary *const operation = operations[index];
+    if (![operation[@"op"] isEqualToString:@"set"]) {
+      continue;
+    }
+    for (id value in [operation[@"inputs"] allValues]) {
+      if (DESafeString(DESafeDictionary(value)[@"from"])) {
+        [bindingOperations addIndex:index];
+        bindingCount += 2;
+      }
+    }
+  }
+  NSMutableArray *const positions = [NSMutableArray arrayWithCapacity:bindingCount];
+  for (NSUInteger index = 0; index < bindingCount; index++) {
+    [positions addObject:nextPosition()];
+  }
+  [bindingOperations enumerateIndexesUsingBlock:^(NSUInteger index, BOOL *stop) {
+    NSMutableDictionary *const set = [operations[index] mutableCopy];
+    set[@"bindingPositions"] = positions;
+    placed[index] = set;
+  }];
   return placed;
 }
 
@@ -216,7 +241,7 @@ DEDesignChatTool DEDesignChatDocumentTools(DEModelController *modelController, D
           reply(translated);
         } else {
           translated[@"container"] = container.isRoot ? @"root" : container.prototype;
-          translated[@"operations"] = DEChatPlaceAdds(translated[@"operations"], container, model.editor);
+          translated[@"operations"] = DEChatPlaceNodes(translated[@"operations"], container, model.editor);
           [DEMCPEditTool editWithArguments:translated modelController:model completion:reply];
         }
         return;

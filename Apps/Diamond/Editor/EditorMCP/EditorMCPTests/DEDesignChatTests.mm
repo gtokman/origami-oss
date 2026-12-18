@@ -10,6 +10,7 @@
 #import <Model/DEComposition.h>
 #import <Model/DEPatchEditorData.h>
 #import <Model/DEPatchGraph.h>
+#import <Model/DEPatchModel+Classifications.h>
 #import <Model/DEPatchModel+Search.h>
 
 static NSDictionary *DEChatPoint(NSString *identifier, NSString *port)
@@ -221,10 +222,13 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
       @"builtin.classicAnimation"
     ]];
     NSMutableSet *const positions = [NSMutableSet set];
+    NSUInteger bindingCount = 0;
     for (DEPatchInstance *patch in model.composition.root.patchGraph.patches) {
-      if (![prototypes containsObject:patch.prototype]) {
+      const BOOL isBinding = patch.isLayerBindingOrCombiner || patch.isLayerOutput;
+      if (![prototypes containsObject:patch.prototype] && !isBinding) {
         continue;
       }
+      bindingCount += isBinding;
       CGPoint const position = patch.editorData.position;
       XCTAssertFalse(patch.editorData.needsAutoLayout);
       if ([patch.prototype isEqualToString:@"builtin.layer.rectangle"]) {
@@ -236,7 +240,8 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
       }
       [positions addObject:[NSValue valueWithPoint:position]];
     }
-    XCTAssertEqual(positions.count, prototypes.count);
+    XCTAssertEqual(bindingCount, 1U);
+    XCTAssertEqual(positions.count, prototypes.count + bindingCount);
     [finished fulfill];
   });
   [self waitForExpectations:@[ finished ] timeout:5];
