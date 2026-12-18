@@ -178,7 +178,7 @@
   [self waitForExpectationsWithTimeout:3 handler:nil];
 }
 
-- (void)testReplyBatchRequestsAnimatedInitialAttributes
+- (void)testReplyBatchKeepsNativeFrameInPlaceForLayerSlide
 {
   if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
     XCTSkip(@"Reduce Motion is enabled");
@@ -199,7 +199,8 @@
   [transcript appendMessage:@"The card is ready." user:NO launchRectInWindow:NSZeroRect];
   XCTAssertTrue(layout.allowsImplicitAnimation);
   XCTAssertEqualWithAccuracy(layout.updateDuration, 0.6, 0.001);
-  XCTAssertEqualWithAccuracy(NSMinY(layout.initialReplyFrame), NSMaxY(collection.visibleRect) + 100, 1);
+  NSIndexPath *const path = [NSIndexPath indexPathForItem:1 inSection:0];
+  XCTAssertTrue(NSEqualRects(layout.initialReplyFrame, [layout layoutAttributesForItemAtIndexPath:path].frame));
 }
 
 - (void)testThinkingRowIsReplacedByAnAnimatedReply
@@ -235,17 +236,26 @@
          appendMessage:@"The card is ready.\nTap it to fade.\nTap again to restore it.\nYou can edit it in the graph."
                   user:NO
     launchRectInWindow:NSZeroRect];
+  const NSRect replyFrame = [layout layoutAttributesForItemAtIndexPath:responsePath].frame;
   if (!NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
     XCTAssertTrue(layout.allowsImplicitAnimation);
-    XCTAssertEqualWithAccuracy(NSMinY(layout.initialReplyFrame), NSMaxY(collection.visibleRect) + 100, 1);
+    XCTAssertTrue(NSEqualRects(layout.initialReplyFrame, replyFrame));
+    NSView *const reply = [collection itemAtIndexPath:responsePath].view;
+    CABasicAnimation *const motion = (CABasicAnimation *)[reply.layer animationForKey:@"replySlide"];
+    XCTAssertNotNil(motion, @"No reply motion installed; native cell animations: %@", reply.layer.animationKeys);
+    XCTAssertEqualObjects(motion.keyPath, @"transform.translation.y");
+    XCTAssertEqualWithAccuracy(
+      NSMinY(replyFrame) + [motion.fromValue doubleValue], NSMaxY(collection.visibleRect) + 100, 1);
+    XCTAssertEqualObjects(motion.toValue, @0);
+    XCTAssertEqualWithAccuracy(motion.duration, 0.6, 0.001);
   }
-  const NSRect replyFrame = [layout layoutAttributesForItemAtIndexPath:responsePath].frame;
   XCTAssertEqual(NSMinY(replyFrame), NSMinY(placeholderFrame));
   XCTAssertGreaterThan(NSHeight(replyFrame), NSHeight(placeholderFrame));
   XCTestExpectation *const replaced = [self expectationWithDescription:@"The reply replaces the pending row"];
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 800 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
     XCTAssertEqual([collection numberOfItemsInSection:0], 2);
     XCTAssertEqualObjects([collection itemAtIndexPath:responsePath].identifier, @"DEDesignChatBubble");
+    XCTAssertNil([[collection itemAtIndexPath:responsePath].view.layer animationForKey:@"replySlide"]);
     [replaced fulfill];
   });
   [self waitForExpectationsWithTimeout:3 handler:nil];
@@ -333,6 +343,9 @@
   [clip scrollToPoint:NSMakePoint(0, 0)];
   XCTAssertEqualWithAccuracy(NSMinY(clip.bounds), 0, 1);
   XCTAssertFalse(jump.hidden);
+  XCTAssertNotNil((__bridge id)jump.layer.backgroundColor);
+  XCTAssertEqualWithAccuracy(CGColorGetAlpha(jump.layer.backgroundColor), 1, 0.01);
+  XCTAssertGreaterThan(jump.layer.shadowOpacity, 0);
   const NSPoint center = NSMakePoint(NSMidX(jump.frame), NSMidY(jump.frame));
   XCTAssertTrue(NSPointInRect(center, transcript.visibleRect));
   const NSPoint hitPoint = [transcript convertPoint:center toView:transcript.superview];
@@ -347,7 +360,13 @@
     XCTAssertTrue(jump.hidden);
     [clip scrollToPoint:NSMakePoint(0, bottom - 60)];
     XCTAssertTrue(jump.hidden);
-    [reachedBottom fulfill];
+    [clip scrollToPoint:NSZeroPoint];
+    XCTAssertFalse(jump.hidden);
+    [clip scrollToPoint:NSMakePoint(0, bottom)];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+      XCTAssertTrue(jump.hidden);
+      [reachedBottom fulfill];
+    });
   });
   [self waitForExpectationsWithTimeout:3 handler:nil];
 }

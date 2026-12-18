@@ -63,6 +63,7 @@ static const NSTimeInterval DEChatInsertionDuration = 0.6;
     [_bubble.contentView addSubview:_label];
   }
   _user = user;
+  [self.layer removeAnimationForKey:@"replySlide"];
   _label.stringValue = text;
   _label.textColor = user ? NSColor.whiteColor : NSColor.labelColor;
   _bubble.fillColor = user
@@ -216,7 +217,6 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
 @implementation DEDesignChatTranscriptView {
   NSScrollView *_scroll;
   NSCollectionView *_collection;
-  DEDesignChatCollectionLayout *_transcriptLayout;
   NSMutableArray<NSString *> *_messages;
   NSMutableIndexSet *_users;
   BOOL _thinking;
@@ -249,9 +249,9 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
   _collection = [DEChatTranscriptCollection new];
   _collection.autoresizingMask = NSViewWidthSizable;
   _collection.backgroundColors = @[ NSColor.clearColor ];
-  _transcriptLayout = [DEDesignChatCollectionLayout new];
-  _transcriptLayout.provider = self;
-  _collection.collectionViewLayout = _transcriptLayout;
+  DEDesignChatCollectionLayout *const layout = [DEDesignChatCollectionLayout new];
+  layout.provider = self;
+  _collection.collectionViewLayout = layout;
   [_collection registerClass:DEChatTranscriptItem.class forItemWithIdentifier:DEChatBubbleIdentifier];
   [_collection registerClass:DEChatThinkingItem.class forItemWithIdentifier:DEChatThinkingIdentifier];
   _collection.dataSource = self;
@@ -259,13 +259,22 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
   _scroll.contentView.postsBoundsChangedNotifications = YES;
   [self addSubview:_scroll];
 
-  _jump = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:@"arrow.down.circle.fill"
+  _jump = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:@"arrow.down"
                                               accessibilityDescription:NSLocalizedString(@"Scroll to Bottom", nil)]
                              target:self
                              action:@selector(_jumpToBottom:)];
   _jump.bordered = NO;
-  _jump.font = [NSFont systemFontOfSize:26];
+  _jump.image = [_jump.image
+    imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:15
+                                                                                 weight:NSFontWeightSemibold]];
+  _jump.contentTintColor = NSColor.labelColor;
   _jump.wantsLayer = YES;
+  _jump.layer.cornerRadius = 17;
+  _jump.layer.shadowColor = NSColor.blackColor.CGColor;
+  _jump.layer.shadowOpacity = 0.28;
+  _jump.layer.shadowRadius = 6;
+  _jump.layer.shadowOffset = CGSizeMake(0, -2);
+  [self _updateJumpAppearance];
   _jump.hidden = YES;
   [self addSubview:_jump positioned:NSWindowAbove relativeTo:_scroll];
   [NSNotificationCenter.defaultCenter addObserver:self
@@ -279,12 +288,27 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
   return self;
 }
 
+- (void)_updateJumpAppearance
+{
+  [self.effectiveAppearance performAsCurrentDrawingAppearance:^{
+    _jump.layer.backgroundColor = NSColor.controlBackgroundColor.CGColor;
+    _jump.layer.borderColor = NSColor.separatorColor.CGColor;
+    _jump.layer.borderWidth = 1;
+  }];
+}
+
+- (void)viewDidChangeEffectiveAppearance
+{
+  [super viewDidChangeEffectiveAppearance];
+  [self _updateJumpAppearance];
+}
+
 - (void)layout
 {
   [super layout];
   if (!NSEqualRects(_scroll.frame, self.bounds)) {
     _scroll.frame = self.bounds;
-    [_transcriptLayout invalidateLayout];
+    [_collection.collectionViewLayout invalidateLayout];
   }
   _jump.frame = NSMakeRect((NSWidth(self.bounds) - 34) / 2, MAX(0, NSHeight(self.bounds) - 46), 34, 34);
   [self _updateJumpVisibility:nil];
@@ -323,12 +347,18 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
 
 - (CGFloat)_bottomOffset
 {
-  return MAX(0, _transcriptLayout.collectionViewContentSize.height - NSHeight(_scroll.contentView.bounds));
+  return MAX(0,
+             _collection.collectionViewLayout.collectionViewContentSize.height - NSHeight(_scroll.contentView.bounds));
+}
+
+- (CGFloat)_distanceToDocumentBottom
+{
+  return NSMaxY(_collection.bounds) - NSMaxY(_scroll.documentVisibleRect);
 }
 
 - (void)_updateJumpVisibility:(NSNotification *)notification
 {
-  const CGFloat distance = NSMaxY(_collection.bounds) - NSMaxY(_scroll.documentVisibleRect);
+  const CGFloat distance = [self _distanceToDocumentBottom];
   const BOOL showing = distance > (_jumpVisible ? 8 : 140);
   if (showing == _jumpVisible) {
     return;
@@ -383,25 +413,37 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
 {
   [_scroll.contentView scrollToPoint:NSMakePoint(0, y)];
   [_scroll reflectScrolledClipView:_scroll.contentView];
+  [self _updateJumpVisibility:nil];
 }
 
 - (void)_jumpToBottom:(id)sender
 {
   [self _interruptMotion:nil];
+  const CGFloat destination = NSMinY(_scroll.contentView.bounds) + [self _distanceToDocumentBottom];
   if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
-    [self _setOffset:[self _bottomOffset]];
+    [self _setOffset:destination];
     return;
   }
-  [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
-    context.duration = 0.25;
-    context.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-    [_scroll.contentView.animator setBoundsOrigin:NSMakePoint(0, [self _bottomOffset])];
-  }];
+  __weak DEDesignChatTranscriptView *const weakSelf = self;
+  [NSAnimationContext
+    runAnimationGroup:^(NSAnimationContext *context) {
+      context.duration = 0.25;
+      context.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+      [_scroll.contentView.animator setBoundsOrigin:NSMakePoint(0, destination)];
+    }
+    completionHandler:^{
+      DEDesignChatTranscriptView *const owner = weakSelf;
+      if (owner) {
+        [owner->_scroll reflectScrolledClipView:owner->_scroll.contentView];
+        [owner _updateJumpVisibility:nil];
+      }
+    }];
 }
 
 - (void)_revealMessageIfBelowViewportAtIndexPath:(NSIndexPath *)path
 {
-  NSCollectionViewLayoutAttributes *const attributes = [_transcriptLayout layoutAttributesForItemAtIndexPath:path];
+  NSCollectionViewLayoutAttributes *const attributes =
+    [_collection.collectionViewLayout layoutAttributesForItemAtIndexPath:path];
   if (attributes && NSMinY(attributes.frame) >= NSMaxY(_collection.visibleRect)) {
     [self _interruptMotion:nil];
     [self _setOffset:MIN([self _bottomOffset], NSMinY(attributes.frame))];
@@ -413,6 +455,32 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
   if (_thinking && !_motion) {
     [self _revealMessageIfBelowViewportAtIndexPath:[NSIndexPath indexPathForItem:_messages.count inSection:0]];
   }
+}
+
+- (void)_animateReplyAtIndexPath:(NSIndexPath *)path
+{
+  NSView *const view = [_collection itemAtIndexPath:path].view;
+  NSCollectionViewLayoutAttributes *const final =
+    [_collection.collectionViewLayout layoutAttributesForItemAtIndexPath:path];
+  if (!view || !final) {
+    return;
+  }
+  NSCollectionViewLayoutAttributes *const initial =
+    [DEDesignChatCollectionLayout initialAttributesForAttributes:final
+                                                  viewportBottom:NSMaxY(_collection.visibleRect)
+                                                        slidesIn:YES];
+  const CGFloat distance = NSMinY(initial.frame) - NSMinY(final.frame);
+  if (distance <= 0) {
+    return;
+  }
+  view.wantsLayer = YES;
+  [view layoutSubtreeIfNeeded];
+  CABasicAnimation *const slide = [CABasicAnimation animationWithKeyPath:@"transform.translation.y"];
+  slide.fromValue = @(distance);
+  slide.toValue = @0;
+  slide.duration = DEChatInsertionDuration;
+  slide.timingFunction = [CAMediaTimingFunction functionWithControlPoints:0.2:0.75:0.25:1];
+  [view.layer addAnimation:slide forKey:@"replySlide"];
 }
 
 - (void)showThinking
@@ -465,7 +533,9 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
   NSIndexPath *const path = [NSIndexPath indexPathForItem:_messages.count inSection:0];
   if (flight) {
     _flyingPath = path;
-    _transcriptLayout.inPlaceInsertion = path;
+  }
+  if (flight || (!user && animated)) {
+    ((DEDesignChatCollectionLayout *)_collection.collectionViewLayout).inPlaceInsertion = path;
   }
   void (^const append)(void) = ^{
     _thinking = NO;
@@ -505,6 +575,9 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
     [self _scrollToSentMessage:path text:text launchRect:launchRect animated:animated flight:flight];
   } else {
     [self _revealMessageIfBelowViewportAtIndexPath:path];
+    if (animated) {
+      [self _animateReplyAtIndexPath:path];
+    }
   }
   [self _updateJumpVisibility:nil];
 }
@@ -515,7 +588,8 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
                     animated:(BOOL)animated
                       flight:(BOOL)flight
 {
-  NSCollectionViewLayoutAttributes *const attributes = [_transcriptLayout layoutAttributesForItemAtIndexPath:path];
+  NSCollectionViewLayoutAttributes *const attributes =
+    [_collection.collectionViewLayout layoutAttributesForItemAtIndexPath:path];
   if (!attributes) {
     [self _interruptMotion:nil];
     return;
