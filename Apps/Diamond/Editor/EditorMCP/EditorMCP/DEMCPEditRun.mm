@@ -16,13 +16,18 @@
 
 #import "DEMCPEditRun.h"
 
+#include <cmath>
+
 #import <EditorLib/DEEditor.h>
 #import <EditorLib/DEEditorControllerInterface.h>
 #import <EditorLib/DEModelController.h>
+#import <EditorLib/DEPatchViewLayout.h>
+#import <EditorLib/DEStyle.h>
 #import <EditorMCP/DEMCPDocumentComponent.h>
 #import <EditorMCP/DEMCPInstanceTarget.h>
 #import <EditorMCP/DEMCPPatchLocation.h>
 #import <EditorModel/DEInsertionModel.h>
+#import <EditorUtils/DEPatchLayoutCoordinator.h>
 #import <EditorUtils/DEUndoManager.h>
 #import <Model/DECompactIdentifierRegistry.h>
 #import <Model/DEComposition.h>
@@ -31,6 +36,7 @@
 #import <Model/DEPatchEditorData+Utils.h>
 #import <Model/DEPatchGraph.h>
 #import <Model/DEPatchModel.h>
+#import <Model/DEPatchModel+Classifications.h>
 #import <Model/DEPatchModel+Mutations.h>
 #import <Model/DEPatchModel+Search.h>
 #import <Model/DEResourceInfo.h>
@@ -49,6 +55,7 @@ static NSString *const kDEMCPNameContainerKey = @"container";
 static NSString *const kDEMCPNameIdentifierKey = @"identifier";
 
 @implementation DEMCPEditRun {
+  NSMutableSet<NSNumber *> *_explicitPositions;
   /// `as` name → `{ container, identifier }`.
   NSMutableDictionary<NSString *, NSDictionary<NSString *, id> *> *_names;
   NSMutableDictionary<NSNumber *, NSString *> *_changedSourcePatches;
@@ -268,11 +275,102 @@ static NSString *const kDEMCPNameIdentifierKey = @"identifier";
   NSMutableDictionary<NSNumber *, DEPatchInstance *> *const updates = [NSMutableDictionary dictionary];
   [laidOut enumerateKeysAndObjectsUsingBlock:^(NSNumber *identifier, DEPatchInstance *patch, BOOL *stop) {
     updates[identifier] =
-      [patch modelByApplyingEditorData:[(patch.editorData
-                                           ?: [DEPatchEditorData emptyRootEditorData]) withNeedsAutoLayout:YES]];
+      [patch modelByApplyingEditorData:[(patch.editorData ?: [DEPatchEditorData emptyRootEditorData])
+                                         withNeedsAutoLayout:!self.autoPlaceNewNodes]];
   }];
   return [self insert:updates.count > 0 ? [insertionModel insertionModelWithPatch:[updated modelWithUpdates:updates]]
                                         : insertionModel];
+}
+
+- (void)preservePositionOfPatch:(DEIdentifier)patch
+{
+  if (self.autoPlaceNewNodes) {
+    _explicitPositions = _explicitPositions ?: [NSMutableSet set];
+    [_explicitPositions addObject:@(patch)];
+  }
+}
+
+- (CGPoint)placementAnchorForContainer:(DEPatchContainer *)container
+{
+  id<DEPatchLayoutCoordinator> const layout =
+    [self isContainerOnScreen:container] ? _modelController.editor.patchLayoutCoordinator : nil;
+  if (layout) {
+    const CGPoint center = layout.centerInsertionPoint;
+    if (std::isfinite(center.x) && std::isfinite(center.y) && std::abs(center.x) <= 1e9 && std::abs(center.y) <= 1e9) {
+      return center;
+    }
+  }
+  for (DEPatchInstance *patch in container.patchGraph.patches) {
+    if (!patch.isLayer && patch.editorData && !patch.editorData.hidden) {
+      return patch.editorData.position;
+    }
+  }
+  return CGPointZero;
+}
+
+- (nullable NSString *)placeNewNodesInContainer:(DEPatchContainer *)container
+                                          since:(DEPatchContainer *)before
+                                         anchor:(CGPoint)anchor
+{
+  constexpr NSUInteger columns = 3;
+  constexpr CGFloat columnGap = 4;
+  constexpr CGFloat rowGap = 2;
+  DIdentifierDictionary<DEPatchViewLayout *> *const layouts = [_modelController patchLayoutsForContainer:container];
+  NSMutableArray<NSValue *> *const occupied = [NSMutableArray array];
+  NSMutableArray<DEPatchInstance *> *const unplaced = [NSMutableArray array];
+  for (DEPatchInstance *patch in container.patchGraph.patches) {
+    DEPatchViewLayout *const layout = layouts[patch.identifier];
+    if ([_explicitPositions containsObject:@(patch.identifier)] ||
+        [before.patchGraph findPatchWithIdentifier:patch.identifier]) {
+      if (layout) {
+        const CGRect frame = layout.frame;
+        [occupied addObject:[NSValue valueWithRect:CGRectMake(frame.origin.x / DEGraphGrid.width,
+                                                              frame.origin.y / DEGraphGrid.height,
+                                                              frame.size.width / DEGraphGrid.width,
+                                                              frame.size.height / DEGraphGrid.height)]];
+      }
+    } else if (layout || patch.isLayer) {
+      [unplaced addObject:patch];
+    }
+  }
+  CGFloat y = std::ceil(anchor.y);
+  const CGFloat startX = std::floor(anchor.x) - 12;
+  CGFloat x = startX;
+  CGFloat rowHeight = 0;
+  NSMutableDictionary<NSNumber *, DEPatchInstance *> *const updates = [NSMutableDictionary dictionary];
+  for (NSUInteger index = 0; index < unplaced.count; index++) {
+    DEPatchInstance *const patch = unplaced[index];
+    DEPatchViewLayout *const layout = layouts[patch.identifier];
+    const CGSize size = layout ? layout.frame.size : CGSizeZero;
+    CGRect frame = CGRectMake(
+      x, y, MAX(1, std::ceil(size.width / DEGraphGrid.width)), MAX(1, std::ceil(size.height / DEGraphGrid.height)));
+    if (layout) {
+      BOOL moved;
+      do {
+        moved = NO;
+        for (NSValue *value in occupied) {
+          const CGRect obstacle = value.rectValue;
+          if (CGRectIntersectsRect(CGRectInset(frame, -columnGap, -rowGap), obstacle)) {
+            frame.origin.x = std::ceil(CGRectGetMaxX(obstacle)) + columnGap;
+            moved = YES;
+          }
+        }
+      } while (moved);
+    }
+    DEPatchEditorData *const data =
+      [[(patch.editorData ?: [DEPatchEditorData emptyRootEditorData]) withPosition:frame.origin]
+        withNeedsAutoLayout:NO];
+    updates[@(patch.identifier)] = [patch modelByApplyingEditorData:data];
+    if ((index + 1) % columns == 0) {
+      x = startX;
+      y += MAX(rowHeight, frame.size.height) + rowGap;
+      rowHeight = 0;
+    } else {
+      x = CGRectGetMaxX(frame) + columnGap;
+      rowHeight = MAX(rowHeight, frame.size.height);
+    }
+  }
+  return updates.count ? [self insert:[self insertionModelForContainer:[container modelWithUpdates:updates]]] : nil;
 }
 
 - (NSDictionary<NSNumber *, DEValue *> *)staticValuesOfContainer:(DEPatchContainer *)container

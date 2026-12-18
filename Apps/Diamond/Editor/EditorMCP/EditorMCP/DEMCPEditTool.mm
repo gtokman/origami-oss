@@ -497,9 +497,35 @@ static NSArray<NSDictionary<NSString *, id> *> *_diagnostics(DEMCPEditRun *run, 
           canvasInspector:(nullable DERendererInspector *)canvasInspector
                completion:(void (^)(NSDictionary<NSString *, id> *result))completion
 {
+  [self _editWithArguments:arguments
+           modelController:modelController
+           canvasInspector:canvasInspector
+         autoPlaceNewNodes:NO
+                completion:completion];
+}
+
++ (void)editWithArguments:(NSDictionary<NSString *, id> *)arguments
+          modelController:(DEModelController *)modelController
+        autoPlaceNewNodes:(BOOL)autoPlaceNewNodes
+               completion:(void (^)(NSDictionary<NSString *, id> *result))completion
+{
+  [self _editWithArguments:arguments
+           modelController:modelController
+           canvasInspector:nil
+         autoPlaceNewNodes:autoPlaceNewNodes
+                completion:completion];
+}
+
++ (void)_editWithArguments:(NSDictionary<NSString *, id> *)arguments
+           modelController:(DEModelController *)modelController
+           canvasInspector:(nullable DERendererInspector *)canvasInspector
+         autoPlaceNewNodes:(BOOL)autoPlaceNewNodes
+                completion:(void (^)(NSDictionary<NSString *, id> *result))completion
+{
   DEReportMustFixIfNotMainThread();
   DEMCPEditRun *const run = [[DEMCPEditRun alloc] initWithModelController:modelController
                                                           canvasInspector:canvasInspector];
+  run.autoPlaceNewNodes = autoPlaceNewNodes;
   // Files are read before the call runs, so the call itself stays one synchronous step.
   NSDictionary<NSNumber *, NSString *> *const paths =
     [DEMCPAddResourceOperation pathsInOperations:DESafeArray(arguments[@"operations"]) ?: @[]];
@@ -709,6 +735,8 @@ static NSArray<NSDictionary<NSString *, id> *> *_diagnostics(DEMCPEditRun *run, 
   // before answering.
   const BOOL groupsByEvent = undoManager.groupsByEvent;
   undoManager.groupsByEvent = NO;
+  DEPatchContainer *const beforePlacement = run.autoPlaceNewNodes ? [run containerNamed:callContainer].value : nil;
+  const CGPoint anchor = beforePlacement ? [run placementAnchorForContainer:beforePlacement] : CGPointZero;
   NSString *failure = nil;
   for (NSUInteger index = 0; index < operations.count && !failure; index++) {
     NSDictionary<NSString *, id> *const operation = DESafeDictionary(operations[index]) ?: @{};
@@ -732,6 +760,12 @@ static NSArray<NSDictionary<NSString *, id> *> *_diagnostics(DEMCPEditRun *run, 
                        [[run.unusedResourceNames map:^id(NSString *name) {
                          return [@"$" stringByAppendingString:name];
                        }] componentsJoinedByString:@", "]];
+  }
+  if (!failure && beforePlacement) {
+    DEPatchContainer *const after = [run containerNamed:callContainer].value;
+    if (after) {
+      failure = [run placeNewNodesInContainer:after since:beforePlacement anchor:anchor];
+    }
   }
   if (run.openedUndoGroup) {
     if (!failure) {

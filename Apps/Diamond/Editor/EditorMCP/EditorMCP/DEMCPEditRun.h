@@ -50,6 +50,8 @@ D_INIT_AND_NEW_UNAVAILABLE
 
 @property (nonatomic, readonly, strong) DEModelController *modelController;
 
+@property (nonatomic, assign) BOOL autoPlaceNewNodes;
+
 /// The geometry of what the canvas shows (the container on screen), as the editor's Group measures it; nil without a canvas.
 @property (nullable, nonatomic, readonly, strong) DERendererInspector *canvasInspector;
 
@@ -71,6 +73,12 @@ D_INIT_AND_NEW_UNAVAILABLE
 
 /// Like insert:, and the patches the change adds to `container` (bindings, for one) get laid out by the patch editor.
 - (nullable NSString *)insertLayingOutNewPatches:(DEInsertionModel *)insertionModel since:(DEPatchContainer *)container;
+
+- (void)preservePositionOfPatch:(DEIdentifier)patch;
+- (CGPoint)placementAnchorForContainer:(DEPatchContainer *)container;
+- (nullable NSString *)placeNewNodesInContainer:(DEPatchContainer *)container
+                                          since:(DEPatchContainer *)before
+                                         anchor:(CGPoint)anchor;
 
 /// The static values of the ports in `container`, as they are now.
 - (NSDictionary<NSNumber *, DEValue *> *)staticValuesOfContainer:(DEPatchContainer *)container;

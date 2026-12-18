@@ -8,10 +8,7 @@
 #import <EditorMCP/DEMCPContainerRead.h>
 #import <EditorMCP/DEMCPDescribeTool.h>
 #import <EditorMCP/DEMCPEditTool.h>
-#import <EditorUtils/DEPatchLayoutCoordinator.h>
 #import <Model/DEComposition.h>
-#import <Model/DEPatchEditorData.h>
-#import <Model/DEPatchGraph.h>
 #import <Utils/DESafeAccess.h>
 
 NSString *const DEDesignChatCredentialIdentifier = @"origami-design-chat-vercel";
@@ -143,91 +140,6 @@ NSDictionary<NSString *, id> *DEDesignChatEditArguments(NSDictionary<NSString *,
   };
 }
 
-static NSArray *DEChatPlaceNodes(NSArray<NSDictionary *> *operations, DEPatchContainer *container, DEEditor *editor)
-{
-  constexpr CGFloat columnWidth = 30;
-  constexpr CGFloat rowHeight = 12;
-  constexpr NSUInteger columnCount = 3;
-  NSMutableArray<NSValue *> *const occupied = [NSMutableArray array];
-  for (DEPatchInstance *patch in container.patchGraph.patches) {
-    DEPatchEditorData *const data = patch.editorData;
-    if (data && !data.hidden && patch.type != DEPatchTypeLayer) {
-      [occupied addObject:[NSValue valueWithPoint:data.position]];
-    }
-  }
-  CGPoint const nearby = occupied.count ? occupied.firstObject.pointValue : CGPointZero;
-  for (NSDictionary *operation in operations) {
-    NSDictionary *const position = DESafeDictionary(operation[@"position"]);
-    NSNumber *const x = DESafeNumber(position[@"x"]);
-    NSNumber *const y = DESafeNumber(position[@"y"]);
-    if (x && y && std::isfinite(x.doubleValue) && std::isfinite(y.doubleValue)) {
-      [occupied addObject:[NSValue valueWithPoint:CGPointMake(x.doubleValue, y.doubleValue)]];
-    }
-  }
-  id<DEPatchLayoutCoordinator> const layout =
-    editor.currentContainerID == container.identifier ? editor.patchLayoutCoordinator : nil;
-  CGPoint center = layout ? layout.centerInsertionPoint : nearby;
-  if (!std::isfinite(center.x) || !std::isfinite(center.y) || std::abs(center.x) > 1e9 || std::abs(center.y) > 1e9) {
-    center = CGPointZero;
-  }
-  __block NSUInteger slot = 0;
-  NSDictionary * (^const nextPosition)(void) = ^{
-    CGPoint position;
-    BOOL overlaps;
-    do {
-      position = CGPointMake(center.x + (static_cast<CGFloat>(slot % columnCount) - 1) * columnWidth,
-                             center.y + (slot / columnCount) * rowHeight);
-      slot++;
-      if (layout) {
-        position = [layout suggestPatchPosition:position];
-      }
-      overlaps = NO;
-      for (NSValue *point in occupied) {
-        if (std::abs(point.pointValue.x - position.x) < columnWidth &&
-            std::abs(point.pointValue.y - position.y) < rowHeight) {
-          overlaps = YES;
-          break;
-        }
-      }
-    } while (overlaps);
-    [occupied addObject:[NSValue valueWithPoint:position]];
-    return @{@"x" : @(position.x), @"y" : @(position.y)};
-  };
-  NSMutableArray<NSDictionary *> *const placed = [operations mutableCopy];
-  for (NSUInteger index = 0; index < operations.count; index++) {
-    NSDictionary *const operation = operations[index];
-    if ([operation[@"op"] isEqualToString:@"add"] && !operation[@"position"]) {
-      NSMutableDictionary *const add = [operation mutableCopy];
-      add[@"position"] = nextPosition();
-      placed[index] = add;
-    }
-  }
-  NSMutableIndexSet *const bindingOperations = [NSMutableIndexSet indexSet];
-  NSUInteger bindingCount = 0;
-  for (NSUInteger index = 0; index < operations.count; index++) {
-    NSDictionary *const operation = operations[index];
-    if (![operation[@"op"] isEqualToString:@"set"]) {
-      continue;
-    }
-    for (id value in [operation[@"inputs"] allValues]) {
-      if (DESafeString(DESafeDictionary(value)[@"from"])) {
-        [bindingOperations addIndex:index];
-        bindingCount += 2;
-      }
-    }
-  }
-  NSMutableArray *const positions = [NSMutableArray arrayWithCapacity:bindingCount];
-  for (NSUInteger index = 0; index < bindingCount; index++) {
-    [positions addObject:nextPosition()];
-  }
-  [bindingOperations enumerateIndexesUsingBlock:^(NSUInteger index, BOOL *stop) {
-    NSMutableDictionary *const set = [operations[index] mutableCopy];
-    set[@"bindingPositions"] = positions;
-    placed[index] = set;
-  }];
-  return placed;
-}
-
 DEDesignChatTool DEDesignChatDocumentTools(DEModelController *modelController, DEIdentifier (^requestContainerID)(void))
 {
   __weak DEModelController *const weakModel = modelController;
@@ -255,8 +167,7 @@ DEDesignChatTool DEDesignChatDocumentTools(DEModelController *modelController, D
           reply(translated);
         } else {
           translated[@"container"] = container.isRoot ? @"root" : container.prototype;
-          translated[@"operations"] = DEChatPlaceNodes(translated[@"operations"], container, model.editor);
-          [DEMCPEditTool editWithArguments:translated modelController:model completion:reply];
+          [DEMCPEditTool editWithArguments:translated modelController:model autoPlaceNewNodes:YES completion:reply];
         }
         return;
       }

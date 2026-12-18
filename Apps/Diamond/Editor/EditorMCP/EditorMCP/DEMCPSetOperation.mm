@@ -16,8 +16,6 @@
 
 #import "DEMCPSetOperation.h"
 
-#include <cmath>
-
 #import <EditorLib/DEEditorConnectionManager.h>
 #import <EditorLib/DEEditorCreateBindingIntent.h>
 #import <EditorLib/DEInsertionModel+Deleting.h>
@@ -37,9 +35,6 @@
 #import <Model/DEConnectionModel+Utils.h>
 #import <Model/DEContainerGlobalVariableState.h>
 #import <Model/DEPatchGraph.h>
-#import <Model/DEPatchEditorData.h>
-#import <Model/DEPatchEditorData+Mutations.h>
-#import <Model/DEPatchEditorData+Utils.h>
 #import <Model/DEPatchModel.h>
 #import <Model/DEPatchModel+Classifications.h>
 #import <Model/DEPatchModel+Mutations.h>
@@ -115,48 +110,6 @@ static BOOL _isConnection(id json)
                                        run:run];
     if (failure) {
       return [NSString stringWithFormat:@"input %@: %@", key, failure];
-    }
-  }
-  NSArray *const positions = DESafeArray(operation[@"bindingPositions"]);
-  if (positions.count) {
-    DEPatchContainer *updated = [run containerNamed:containerName].value;
-    NSMutableSet<NSValue *> *const occupied = [NSMutableSet set];
-    for (DEPatchInstance *existing in container.patchGraph.patches) {
-      if (existing.editorData && !existing.editorData.hidden && !existing.isLayer) {
-        [occupied addObject:[NSValue valueWithPoint:existing.editorData.position]];
-      }
-    }
-    NSUInteger index = 0;
-    BOOL changed = NO;
-    for (DEPatchInstance *candidate in updated.patchGraph.patches) {
-      if (candidate.editorData.hidden || !(candidate.isLayerBindingOrCombiner || candidate.isLayerOutput) ||
-          [container findPatchWithIdentifier:candidate.identifier]) {
-        continue;
-      }
-      while (index < positions.count) {
-        NSDictionary *const position = DESafeDictionary(positions[index++]);
-        NSNumber *const x = DESafeNumber(position[@"x"]);
-        NSNumber *const y = DESafeNumber(position[@"y"]);
-        if (!x || !y || !std::isfinite(x.doubleValue) || !std::isfinite(y.doubleValue)) {
-          continue;
-        }
-        CGPoint const point = CGPointMake(x.doubleValue, y.doubleValue);
-        if ([occupied containsObject:[NSValue valueWithPoint:point]]) {
-          continue;
-        }
-        DEPatchEditorData *const data =
-          [[(candidate.editorData ?: [DEPatchEditorData emptyRootEditorData]) withPosition:point]
-            withNeedsAutoLayout:NO];
-        updated = [updated modelWithUpdate:[candidate modelByApplyingEditorData:data]];
-        changed = YES;
-        break;
-      }
-      if (index == positions.count) {
-        break;
-      }
-    }
-    if (changed) {
-      return [run insert:[run insertionModelForContainer:updated]];
     }
   }
   return nil;

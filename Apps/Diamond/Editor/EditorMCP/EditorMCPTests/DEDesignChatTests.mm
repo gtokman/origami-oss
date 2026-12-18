@@ -2,6 +2,8 @@
 
 #import <EditorLib/DEEditor.h>
 #import <EditorLib/DEModelController.h>
+#import <EditorLib/DEPatchViewLayout.h>
+#import <EditorLib/DEStyle.h>
 #import <EditorMCP/DEDesignChat.h>
 #import <EditorTestInfra/DERealBuiltinTestCase.h>
 #import <EditorTestInfra/DETestEditor.h>
@@ -270,6 +272,45 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
     }
     XCTAssertEqual(bindingCount, 1U);
     XCTAssertEqual(positions.count, prototypes.count + bindingCount);
+    [finished fulfill];
+  });
+  [self waitForExpectations:@[ finished ] timeout:5];
+}
+
+- (void)testAutomaticPlacementLeavesRoomForWidePatches
+{
+  DTComposition composition(1000);
+  NSError *error = nil;
+  DETestEditor *const editor = [DETestEditor editorFromTestComposition:composition test:self error:&error];
+  XCTAssertNotNil(editor, @"%@", error);
+  DEModelController *const model = editor.editor.modelController;
+  DEDesignChatTool const tool = DEDesignChatDocumentTools(model, ^{
+    return model.composition.root.identifier;
+  });
+  NSString *const wideTitle = [@"" stringByPaddingToLength:90 withString:@"W" startingAtIndex:0];
+  NSArray *const operations = @[
+    @{@"op" : @"addPatch", @"prototype" : @"builtin.switch", @"as" : @"wide", @"name" : wideTitle},
+    @{@"op" : @"addPatch", @"prototype" : @"builtin.classicAnimation", @"as" : @"neighbor"},
+  ];
+  XCTestExpectation *const finished = [self expectationWithDescription:@"wide patch placed"];
+  tool(@"edit_design", @{@"revision" : @(model.revision), @"operations" : operations}, ^(NSDictionary *result) {
+    XCTAssertNil(result[@"error"], @"%@", result[@"error"]);
+    DEPatchContainer *const root = model.composition.root;
+    DIdentifierDictionary<DEPatchViewLayout *> *const layouts = [model patchLayoutsForContainer:root];
+    DEPatchViewLayout *wide = nil;
+    DEPatchViewLayout *neighbor = nil;
+    for (DEPatchInstance *patch in root.patchGraph.patches) {
+      if ([patch.prototype isEqualToString:@"builtin.switch"]) {
+        wide = layouts[patch.identifier];
+      } else if ([patch.prototype isEqualToString:@"builtin.classicAnimation"]) {
+        neighbor = layouts[patch.identifier];
+      }
+    }
+    XCTAssertNotNil(wide);
+    XCTAssertNotNil(neighbor);
+    XCTAssertGreaterThan(CGRectGetWidth(wide.frame), 30 * DEGraphGrid.width);
+    XCTAssertEqual(CGRectGetMinY(neighbor.frame), CGRectGetMinY(wide.frame));
+    XCTAssertGreaterThan(CGRectGetMinX(neighbor.frame), CGRectGetMaxX(wide.frame));
     [finished fulfill];
   });
   [self waitForExpectations:@[ finished ] timeout:5];

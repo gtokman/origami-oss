@@ -59,13 +59,14 @@ static DEPatchInstance *_Nullable _addedPatch(DEPatchContainer *before, DEPatchC
   }];
 }
 
-static DEPatchInstance *_positionedPatch(DEPatchInstance *patch, NSDictionary *_Nullable position)
+static DEPatchInstance *_positionedPatch(DEPatchInstance *patch, NSDictionary *_Nullable position, DEMCPEditRun *run)
 {
   DEPatchEditorData *editorData = patch.editorData ?: [DEPatchEditorData emptyRootEditorData];
   if (position) {
+    [run preservePositionOfPatch:patch.identifier];
     editorData = [editorData withPosition:CGPointMake([position[@"x"] doubleValue], [position[@"y"] doubleValue])];
   }
-  return [patch modelByApplyingEditorData:[editorData withNeedsAutoLayout:position == nil]];
+  return [patch modelByApplyingEditorData:[editorData withNeedsAutoLayout:position == nil && !run.autoPlaceNewNodes]];
 }
 
 @implementation DEMCPAddOperation
@@ -161,7 +162,7 @@ static DEPatchInstance *_positionedPatch(DEPatchInstance *patch, NSDictionary *_
   if (!added) {
     return [NSString stringWithFormat:@"Origami did not add %@.", prototype];
   }
-  DEPatchInstance *updated = _positionedPatch(added, operation[@"position"]);
+  DEPatchInstance *updated = _positionedPatch(added, operation[@"position"], run);
   if (NSString *const name = DESafeString(operation[@"name"])) {
     updated = [updated modelByChangingName:name];
   }
@@ -295,7 +296,7 @@ static DEPatchInstance *_positionedPatch(DEPatchInstance *patch, NSDictionary *_
   if (!added) {
     return [NSString stringWithFormat:@"Origami did not add %@.", libraryInstance.instance.prototype];
   }
-  DEPatchInstance *updated = operation[@"position"] ? _positionedPatch(added, operation[@"position"]) : added;
+  DEPatchInstance *updated = operation[@"position"] ? _positionedPatch(added, operation[@"position"], run) : added;
   if (NSString *const name = DESafeString(operation[@"name"])) {
     updated = [updated modelByChangingName:name];
   }
