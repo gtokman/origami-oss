@@ -36,4 +36,7 @@
 - (CGPoint)centerInsertionPoint;
 - (CGPoint)suggestPatchPosition:(CGPoint)point;
 
+@optional
+- (void)revealPatches:(NSArray<NSNumber *> *)patches;
+
 @end

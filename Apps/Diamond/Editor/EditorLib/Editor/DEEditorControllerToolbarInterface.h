@@ -51,6 +51,7 @@
 - (DECanvasController *)canvasController;
 
 - (void)toggleViewerWindow:(id)sender;
+- (void)toggleDesignChat:(id)sender;
 - (void)setBottomHUDExpanded:(BOOL)expanded;
 @property (nonatomic, readonly, strong) DEFloatingViewerController *floatingViewerController;
 

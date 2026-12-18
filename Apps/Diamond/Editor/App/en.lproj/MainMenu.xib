@@ -619,6 +619,12 @@ DQ
                                     <action selector="toggleInspector:" target="-1" id="jZa-UP-iRk"/>
                                 </connections>
                             </menuItem>
+                            <menuItem title="Show Design Chat" keyEquivalent="7" id="QHZ-qM-fAn">
+                                <modifierMask key="keyEquivalentModifierMask" shift="YES" command="YES"/>
+                                <connections>
+                                    <action selector="toggleDesignChat:" target="-1" id="NqM-qV-uBW"/>
+                                </connections>
+                            </menuItem>
                             <menuItem title="Hide Interface" keyEquivalent="." id="VYY-Ji-8UZ">
                                 <connections>
                                     <action selector="toggleInterface:" target="-1" id="mUg-Vx-6nI"/>

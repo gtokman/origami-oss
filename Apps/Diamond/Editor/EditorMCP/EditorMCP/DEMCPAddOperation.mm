@@ -16,6 +16,8 @@
 
 #import "DEMCPAddOperation.h"
 
+#include <cmath>
+
 #import <EditorLib/DEInsertionModel+Mutations.h>
 #import <EditorLib/DEInsertionModel+Resources.h>
 #import <EditorLib/DEModelController.h>
@@ -57,6 +59,16 @@ static DEPatchInstance *_Nullable _addedPatch(DEPatchContainer *before, DEPatchC
   }];
 }
 
+static DEPatchInstance *_positionedPatch(DEPatchInstance *patch, NSDictionary *_Nullable position, DEMCPEditRun *run)
+{
+  DEPatchEditorData *editorData = patch.editorData ?: [DEPatchEditorData emptyRootEditorData];
+  if (position) {
+    [run preservePositionOfPatch:patch.identifier];
+    editorData = [editorData withPosition:CGPointMake([position[@"x"] doubleValue], [position[@"y"] doubleValue])];
+  }
+  return [patch modelByApplyingEditorData:[editorData withNeedsAutoLayout:position == nil && !run.autoPlaceNewNodes]];
+}
+
 @implementation DEMCPAddOperation
 
 - (NSString *)name
@@ -71,6 +83,14 @@ static DEPatchInstance *_Nullable _addedPatch(DEPatchContainer *before, DEPatchC
   NSString *const requested = DESafeString(operation[@"prototype"]);
   if (requested.length == 0) {
     return @"add needs `prototype`, as describe lists it.";
+  }
+  if (operation[@"position"]) {
+    NSDictionary *const point = DESafeDictionary(operation[@"position"]);
+    NSNumber *const x = DESafeNumber(point[@"x"]);
+    NSNumber *const y = DESafeNumber(point[@"y"]);
+    if (!x || !y || !std::isfinite(x.doubleValue) || !std::isfinite(y.doubleValue)) {
+      return @"`position` needs finite numeric x and y graph coordinates.";
+    }
   }
   // `$<as>` is a component this call created.
   NSString *const prototype =
@@ -142,8 +162,7 @@ static DEPatchInstance *_Nullable _addedPatch(DEPatchContainer *before, DEPatchC
   if (!added) {
     return [NSString stringWithFormat:@"Origami did not add %@.", prototype];
   }
-  DEPatchEditorData *const editorData = added.editorData ?: [DEPatchEditorData emptyRootEditorData];
-  DEPatchInstance *updated = [added modelByApplyingEditorData:[editorData withNeedsAutoLayout:YES]];
+  DEPatchInstance *updated = _positionedPatch(added, operation[@"position"], run);
   if (NSString *const name = DESafeString(operation[@"name"])) {
     updated = [updated modelByChangingName:name];
   }
@@ -277,9 +296,12 @@ static DEPatchInstance *_Nullable _addedPatch(DEPatchContainer *before, DEPatchC
   if (!added) {
     return [NSString stringWithFormat:@"Origami did not add %@.", libraryInstance.instance.prototype];
   }
+  DEPatchInstance *updated = operation[@"position"] ? _positionedPatch(added, operation[@"position"], run) : added;
   if (NSString *const name = DESafeString(operation[@"name"])) {
-    insertionModel =
-      [insertionModel insertionModelWithPatch:[insertionModel.patch modelWithUpdate:[added modelByChangingName:name]]];
+    updated = [updated modelByChangingName:name];
+  }
+  if (updated != added) {
+    insertionModel = [insertionModel insertionModelWithPatch:[insertionModel.patch modelWithUpdate:updated]];
   }
   if (NSString *const failure = [run insert:[insertionModel insertionModelWithFocus:nil]]) {
     return failure;

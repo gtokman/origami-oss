@@ -46,6 +46,12 @@ D_INIT_AND_NEW_UNAVAILABLE
           modelController:(DEModelController *)modelController
                completion:(void (^)(NSDictionary<NSString *, id> *result))completion;
 
+/// Like editWithArguments:modelController:completion:, with measured placement for new nodes in the call's container.
++ (void)editWithArguments:(NSDictionary<NSString *, id> *)arguments
+          modelController:(DEModelController *)modelController
+        autoPlaceNewNodes:(BOOL)autoPlaceNewNodes
+               completion:(void (^)(NSDictionary<NSString *, id> *result))completion;
+
 /// Like editWithArguments:modelController:completion:, measuring the canvas (groupLayers, ungroupLayers) with
 /// `canvasInspector` instead of the document window's.
 + (void)editWithArguments:(NSDictionary<NSString *, id> *)arguments

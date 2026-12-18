@@ -65,6 +65,7 @@ static NSString *const kDEToolbarItemCanvasPatchGraphSplitControl = @"DEToolbarI
 static NSString *const kDEToolbarItemLogin = @"kDEToolbarItemLogin";
 static NSString *const kDEToolbarItemInsertion = @"kDEToolbarItemInsertion";
 static NSString *const kDEToolbarItemToggleViewer = @"kDEToolbarItemToggleViewer";
+static NSString *const kDEToolbarItemDesignChat = @"DEToolbarItemDesignChat";
 
 @interface DEEditorToolbarController () <NSToolbarDelegate,
                                          DECanvasDrawingToolObserver,
@@ -264,6 +265,16 @@ static NSString *const kDEToolbarItemToggleViewer = @"kDEToolbarItemToggleViewer
     button.toolTip = NSLocalizedString(@"Toggle Viewer", nil);
     toolbarItemView = button;
     toolbarItemLabel = NSLocalizedString(@"Viewer", nil);
+  } else if ([itemIdentifier isEqualToString:kDEToolbarItemDesignChat]) {
+    NSButton *button = [[NSButton alloc] initWithFrame:toolbarButtonFrame(DENewToolbarSmallButtonWidth)];
+    button.image = [NSImage imageWithSystemSymbolName:@"bubble.left.and.bubble.right"
+                             accessibilityDescription:NSLocalizedString(@"Design Chat", nil)];
+    button.bezelStyle = NSBezelStyleTexturedRounded;
+    button.target = _editorInterface;
+    button.action = @selector(toggleDesignChat:);
+    button.toolTip = NSLocalizedString(@"Toggle Design Chat", nil);
+    toolbarItemView = button;
+    toolbarItemLabel = NSLocalizedString(@"Design Chat", nil);
   } else if (itemIdentifier == kDEToolbarItemLogin) {
     toolbarItemView = [_loginToolbarButton buttonWithHeight:DEToolbarButtonHeight];
     toolbarItemLabel = NSLocalizedString(@"Account", nil);
@@ -393,7 +404,7 @@ static CGRect toolbarButtonFrame(CGFloat width)
 
 - (NSArray<NSString *> *)toolbarRightItems
 {
-  NSMutableArray *const items = [NSMutableArray arrayWithObject:kDEToolbarItemShare];
+  NSMutableArray *const items = [NSMutableArray arrayWithArray:@[ kDEToolbarItemDesignChat, kDEToolbarItemShare ]];
   [items addObject:kDEToolbarItemHelp];
   if (_loginToolbarButton) {
     [items addObject:kDEToolbarItemLogin];

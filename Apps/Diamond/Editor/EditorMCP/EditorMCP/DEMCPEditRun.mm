@@ -16,13 +16,18 @@
 
 #import "DEMCPEditRun.h"
 
+#include <cmath>
+
 #import <EditorLib/DEEditor.h>
 #import <EditorLib/DEEditorControllerInterface.h>
 #import <EditorLib/DEModelController.h>
+#import <EditorLib/DEPatchViewLayout.h>
+#import <EditorLib/DEStyle.h>
 #import <EditorMCP/DEMCPDocumentComponent.h>
 #import <EditorMCP/DEMCPInstanceTarget.h>
 #import <EditorMCP/DEMCPPatchLocation.h>
 #import <EditorModel/DEInsertionModel.h>
+#import <EditorUtils/DEPatchLayoutCoordinator.h>
 #import <EditorUtils/DEUndoManager.h>
 #import <Model/DECompactIdentifierRegistry.h>
 #import <Model/DEComposition.h>
@@ -31,6 +36,7 @@
 #import <Model/DEPatchEditorData+Utils.h>
 #import <Model/DEPatchGraph.h>
 #import <Model/DEPatchModel.h>
+#import <Model/DEPatchModel+Classifications.h>
 #import <Model/DEPatchModel+Mutations.h>
 #import <Model/DEPatchModel+Search.h>
 #import <Model/DEResourceInfo.h>
@@ -49,6 +55,7 @@ static NSString *const kDEMCPNameContainerKey = @"container";
 static NSString *const kDEMCPNameIdentifierKey = @"identifier";
 
 @implementation DEMCPEditRun {
+  NSMutableSet<NSNumber *> *_explicitPositions;
   /// `as` name → `{ container, identifier }`.
   NSMutableDictionary<NSString *, NSDictionary<NSString *, id> *> *_names;
   NSMutableDictionary<NSNumber *, NSString *> *_changedSourcePatches;
@@ -268,11 +275,129 @@ static NSString *const kDEMCPNameIdentifierKey = @"identifier";
   NSMutableDictionary<NSNumber *, DEPatchInstance *> *const updates = [NSMutableDictionary dictionary];
   [laidOut enumerateKeysAndObjectsUsingBlock:^(NSNumber *identifier, DEPatchInstance *patch, BOOL *stop) {
     updates[identifier] =
-      [patch modelByApplyingEditorData:[(patch.editorData
-                                           ?: [DEPatchEditorData emptyRootEditorData]) withNeedsAutoLayout:YES]];
+      [patch modelByApplyingEditorData:[(patch.editorData ?: [DEPatchEditorData emptyRootEditorData])
+                                         withNeedsAutoLayout:!self.autoPlaceNewNodes]];
   }];
   return [self insert:updates.count > 0 ? [insertionModel insertionModelWithPatch:[updated modelWithUpdates:updates]]
                                         : insertionModel];
+}
+
+- (void)preservePositionOfPatch:(DEIdentifier)patch
+{
+  if (self.autoPlaceNewNodes) {
+    _explicitPositions = _explicitPositions ?: [NSMutableSet set];
+    [_explicitPositions addObject:@(patch)];
+  }
+}
+
+- (CGPoint)placementAnchorForContainer:(DEPatchContainer *)container
+{
+  id<DEPatchLayoutCoordinator> const layout =
+    [self isContainerOnScreen:container] ? _modelController.editor.patchLayoutCoordinator : nil;
+  if (layout) {
+    const CGPoint center = layout.centerInsertionPoint;
+    if (std::isfinite(center.x) && std::isfinite(center.y) && std::abs(center.x) <= 1e9 && std::abs(center.y) <= 1e9) {
+      return center;
+    }
+  }
+  for (DEPatchInstance *patch in container.patchGraph.patches) {
+    if (!patch.isLayer && patch.editorData && !patch.editorData.hidden) {
+      return patch.editorData.position;
+    }
+  }
+  return CGPointZero;
+}
+
+- (nullable NSString *)placeNewNodesInContainer:(DEPatchContainer *)container
+                                          since:(DEPatchContainer *)before
+                                         anchor:(CGPoint)anchor
+{
+  constexpr NSUInteger columns = 3;
+  constexpr CGFloat columnGap = 4;
+  constexpr CGFloat rowGap = 2;
+  DIdentifierDictionary<DEPatchViewLayout *> *const layouts = [_modelController patchLayoutsForContainer:container];
+  NSMutableArray<NSValue *> *const occupied = [NSMutableArray array];
+  NSMutableArray<DEPatchInstance *> *const unplaced = [NSMutableArray array];
+  CGRect existingBounds = CGRectNull;
+  for (DEPatchInstance *patch in container.patchGraph.patches) {
+    DEPatchViewLayout *const layout = layouts[patch.identifier];
+    const BOOL existing = [before.patchGraph findPatchWithIdentifier:patch.identifier] != nil;
+    if (existing || [_explicitPositions containsObject:@(patch.identifier)]) {
+      if (layout && !CGRectIsEmpty(layout.frame)) {
+        const CGRect frame = layout.frame;
+        const CGRect gridFrame = CGRectMake(frame.origin.x / DEGraphGrid.width,
+                                            frame.origin.y / DEGraphGrid.height,
+                                            frame.size.width / DEGraphGrid.width,
+                                            frame.size.height / DEGraphGrid.height);
+        [occupied addObject:[NSValue valueWithRect:gridFrame]];
+        if (existing) {
+          existingBounds = CGRectUnion(existingBounds, gridFrame);
+        }
+      }
+    } else if (layout || patch.isLayer) {
+      [unplaced addObject:patch];
+    }
+  }
+  const BOOL hasExistingGraph = !CGRectIsNull(existingBounds);
+  CGFloat y = hasExistingGraph ? std::ceil(CGRectGetMaxY(existingBounds)) + rowGap : std::ceil(anchor.y);
+  const CGFloat startX = hasExistingGraph ? std::floor(CGRectGetMinX(existingBounds)) : std::floor(anchor.x) - 12;
+  NSMutableDictionary<NSNumber *, DEPatchInstance *> *const updates = [NSMutableDictionary dictionary];
+  for (NSUInteger start = 0; start < unplaced.count; start += columns) {
+    const NSUInteger count = MIN(columns, unplaced.count - start);
+    CGRect frames[columns];
+    CGFloat x = startX;
+    CGFloat rowHeight = 0;
+    for (NSUInteger column = 0; column < count; column++) {
+      DEPatchViewLayout *const layout = layouts[unplaced[start + column].identifier];
+      const CGSize size = layout ? layout.frame.size : CGSizeZero;
+      frames[column] = CGRectMake(
+        x, 0, MAX(1, std::ceil(size.width / DEGraphGrid.width)), MAX(1, std::ceil(size.height / DEGraphGrid.height)));
+      x = CGRectGetMaxX(frames[column]) + columnGap;
+      rowHeight = MAX(rowHeight, frames[column].size.height);
+    }
+    const CGFloat rowWidth = x - columnGap - startX;
+    BOOL moved;
+    do {
+      moved = NO;
+      for (NSValue *value in occupied) {
+        const CGRect obstacle = value.rectValue;
+        const CGFloat belowObstacle = std::ceil(CGRectGetMaxY(obstacle)) + rowGap;
+        if (belowObstacle > y &&
+            CGRectIntersectsRect(CGRectInset(CGRectMake(startX, y, rowWidth, rowHeight), -columnGap, -rowGap),
+                                 obstacle)) {
+          y = belowObstacle;
+          moved = YES;
+        }
+      }
+    } while (moved);
+    for (NSUInteger column = 0; column < count; column++) {
+      DEPatchInstance *const patch = unplaced[start + column];
+      const CGPoint position = CGPointMake(frames[column].origin.x, y);
+      DEPatchEditorData *const data =
+        [[(patch.editorData ?: [DEPatchEditorData emptyRootEditorData]) withPosition:position] withNeedsAutoLayout:NO];
+      updates[@(patch.identifier)] = [patch modelByApplyingEditorData:data];
+    }
+    y += rowHeight + rowGap;
+  }
+  return updates.count ? [self insert:[self insertionModelForContainer:[container modelWithUpdates:updates]]] : nil;
+}
+
+- (void)revealNewNodesInContainer:(DEPatchContainer *)container since:(DEPatchContainer *)before
+{
+  id<DEPatchLayoutCoordinator> const layout =
+    [self isContainerOnScreen:container] ? _modelController.editor.patchLayoutCoordinator : nil;
+  if (![layout respondsToSelector:@selector(revealPatches:)]) {
+    return;
+  }
+  NSMutableArray<NSNumber *> *const patches = [NSMutableArray array];
+  for (DEPatchInstance *patch in container.patchGraph.patches) {
+    if (!patch.isLayer && !patch.editorData.hidden && ![before.patchGraph findPatchWithIdentifier:patch.identifier]) {
+      [patches addObject:@(patch.identifier)];
+    }
+  }
+  if (patches.count) {
+    [layout revealPatches:patches];
+  }
 }
 
 - (NSDictionary<NSNumber *, DEValue *> *)staticValuesOfContainer:(DEPatchContainer *)container
