@@ -1,4 +1,5 @@
 #import <XCTest/XCTest.h>
+#import <QuartzCore/QuartzCore.h>
 
 #import <EditorUI/DEDesignChatCollectionLayout.h>
 #import <EditorUI/DEDesignChatTranscriptView.h>
@@ -6,6 +7,30 @@
 #import "../EditorUI/Controllers/DEDesignChatViewController.h"
 
 @interface DEChatLayoutTestItem : NSCollectionViewItem
+@end
+
+@interface DEChatRecordingLayout : DEDesignChatCollectionLayout
+@property (nonatomic) NSRect initialReplyFrame;
+@property (nonatomic) NSTimeInterval updateDuration;
+@property (nonatomic) BOOL allowsImplicitAnimation;
+@end
+
+@implementation DEChatRecordingLayout
+- (void)prepareForCollectionViewUpdates:(NSArray<NSCollectionViewUpdateItem *> *)updates
+{
+  [super prepareForCollectionViewUpdates:updates];
+  self.updateDuration = NSAnimationContext.currentContext.duration;
+  self.allowsImplicitAnimation = NSAnimationContext.currentContext.allowsImplicitAnimation;
+}
+
+- (NSCollectionViewLayoutAttributes *)initialLayoutAttributesForAppearingItemAtIndexPath:(NSIndexPath *)path
+{
+  NSCollectionViewLayoutAttributes *const initial = [super initialLayoutAttributesForAppearingItemAtIndexPath:path];
+  if (path.item == 1) {
+    self.initialReplyFrame = initial.frame;
+  }
+  return initial;
+}
 @end
 
 @implementation DEChatLayoutTestItem
@@ -149,6 +174,72 @@
       XCTAssertTrue(NSIntersectsRect(item.view.frame, collection.visibleRect));
     }
     [replyVisible fulfill];
+  });
+  [self waitForExpectationsWithTimeout:3 handler:nil];
+}
+
+- (void)testReplyBatchRequestsAnimatedInitialAttributes
+{
+  if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+    XCTSkip(@"Reduce Motion is enabled");
+  }
+  DEDesignChatTranscriptView *const transcript =
+    [[DEDesignChatTranscriptView alloc] initWithFrame:NSMakeRect(0, 0, 320, 380)];
+  NSWindow *const window = [[NSWindow alloc] initWithContentRect:transcript.frame
+                                                       styleMask:NSWindowStyleMaskBorderless
+                                                         backing:NSBackingStoreBuffered
+                                                           defer:NO];
+  [window.contentView addSubview:transcript];
+  NSScrollView *const scroll = (NSScrollView *)transcript.subviews.firstObject;
+  NSCollectionView *const collection = (NSCollectionView *)scroll.documentView;
+  DEChatRecordingLayout *const layout = [DEChatRecordingLayout new];
+  layout.provider = (id<DEDesignChatCollectionLayoutProvider>)transcript;
+  collection.collectionViewLayout = layout;
+  [transcript appendMessage:@"Make a card." user:YES launchRectInWindow:NSZeroRect];
+  [transcript appendMessage:@"The card is ready." user:NO launchRectInWindow:NSZeroRect];
+  XCTAssertTrue(layout.allowsImplicitAnimation);
+  XCTAssertEqualWithAccuracy(layout.updateDuration, 0.6, 0.001);
+  XCTAssertEqualWithAccuracy(NSMinY(layout.initialReplyFrame), NSMaxY(collection.visibleRect) + 100, 1);
+}
+
+- (void)testSendFlightStartsAtComposerAndHandsOffAtAnchor
+{
+  if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+    XCTSkip(@"Reduce Motion is enabled");
+  }
+  DEDesignChatTranscriptView *const transcript =
+    [[DEDesignChatTranscriptView alloc] initWithFrame:NSMakeRect(0, 0, 320, 380)];
+  NSWindow *const window = [[NSWindow alloc] initWithContentRect:transcript.frame
+                                                       styleMask:NSWindowStyleMaskBorderless
+                                                         backing:NSBackingStoreBuffered
+                                                           defer:NO];
+  [window.contentView addSubview:transcript];
+  [transcript appendMessage:@"What would you like to make?" user:NO launchRectInWindow:NSZeroRect];
+  const NSRect launch = [transcript convertRect:NSMakeRect(15, 390, 10, 18) toView:nil];
+  [transcript appendMessage:@"Make a card." user:YES launchRectInWindow:launch];
+
+  NSView *const flight = transcript.subviews.lastObject;
+  CAKeyframeAnimation *const animation = (CAKeyframeAnimation *)[flight.layer animationForKey:@"sendFlight"];
+  XCTAssertNotNil(animation);
+  XCTAssertEqualWithAccuracy(animation.duration, 0.6, 0.001);
+  const CGFloat start = [animation.values.firstObject CATransform3DValue].m42;
+  const CGFloat middle = [animation.values[15] CATransform3DValue].m42;
+  XCTAssertGreaterThan(start, middle);
+  XCTAssertGreaterThan(middle, 0);
+  XCTAssertEqual([animation.values.lastObject CATransform3DValue].m42, 0);
+  const NSRect landing = flight.frame;
+
+  XCTestExpectation *const landed = [self expectationWithDescription:@"Send flight landed without a reply"];
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 800 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    NSScrollView *const scroll = (NSScrollView *)transcript.subviews.firstObject;
+    NSCollectionView *const collection = (NSCollectionView *)scroll.documentView;
+    NSCollectionViewItem *const item = [collection itemAtIndexPath:[NSIndexPath indexPathForItem:1 inSection:0]];
+    XCTAssertNotNil(item);
+    XCTAssertFalse(item.view.hidden);
+    XCTAssertNil(flight.superview);
+    XCTAssertEqualWithAccuracy(
+      NSMinY([transcript convertRect:item.view.frame fromView:collection]), NSMinY(landing), 1);
+    [landed fulfill];
   });
   [self waitForExpectationsWithTimeout:3 handler:nil];
 }

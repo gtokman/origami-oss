@@ -10,6 +10,7 @@ static NSString *const DEChatBubbleIdentifier = @"DEDesignChatBubble";
 static const CGFloat DEChatBubbleRadius = 22;
 static const CGFloat DEChatTextInset = 13;
 static const CGFloat DEChatTextVerticalInset = 10;
+static const NSTimeInterval DEChatInsertionDuration = 0.6;
 
 @interface DEChatBubble : NSView
 - (void)configureWithText:(NSString *)text user:(BOOL)user;
@@ -114,21 +115,19 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
     (std::cos(damped * time) + (damping * frequency - velocity) / damped * std::sin(damped * time));
 }
 
-@interface DEDesignChatTranscriptView () <DEDesignChatCollectionLayoutProvider>
+@interface DEDesignChatTranscriptView () <DEDesignChatCollectionLayoutProvider, NSCollectionViewDataSource>
 @end
 
 @implementation DEDesignChatTranscriptView {
   NSScrollView *_scroll;
   NSCollectionView *_collection;
   DEDesignChatCollectionLayout *_transcriptLayout;
-  NSCollectionViewDiffableDataSource<NSNumber *, NSUUID *> *_dataSource;
-  NSMutableArray<NSUUID *> *_identifiers;
-  NSMutableDictionary<NSUUID *, NSString *> *_text;
-  NSMutableSet<NSUUID *> *_users;
+  NSMutableArray<NSString *> *_messages;
+  NSMutableIndexSet *_users;
   NSButton *_jump;
   BOOL _jumpVisible;
   NSTimer *_motion;
-  NSUUID *_flyingIdentifier;
+  NSIndexPath *_flyingPath;
   DEChatBubble *_flyingBubble;
 }
 
@@ -145,9 +144,8 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
   }
   self.clipsToBounds = NO;
   self.wantsLayer = YES;
-  _identifiers = [NSMutableArray array];
-  _text = [NSMutableDictionary dictionary];
-  _users = [NSMutableSet set];
+  _messages = [NSMutableArray array];
+  _users = [NSMutableIndexSet indexSet];
   _scroll = [NSScrollView new];
   _scroll.drawsBackground = NO;
   _scroll.hasVerticalScroller = YES;
@@ -159,26 +157,11 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
   _transcriptLayout.provider = self;
   _collection.collectionViewLayout = _transcriptLayout;
   [_collection registerClass:DEChatTranscriptItem.class forItemWithIdentifier:DEChatBubbleIdentifier];
+  _collection.dataSource = self;
   _scroll.documentView = _collection;
   _scroll.contentView.postsBoundsChangedNotifications = YES;
   [self addSubview:_scroll];
 
-  __weak DEDesignChatTranscriptView *const weakSelf = self;
-  _dataSource = [[NSCollectionViewDiffableDataSource alloc]
-    initWithCollectionView:_collection
-              itemProvider:^NSCollectionViewItem *(
-                NSCollectionView *collection, NSIndexPath *path, NSUUID *identifier) {
-                DEDesignChatTranscriptView *const owner = weakSelf;
-                if (!owner) {
-                  return nil;
-                }
-                NSCollectionViewItem *const item = [collection makeItemWithIdentifier:DEChatBubbleIdentifier
-                                                                         forIndexPath:path];
-                [(DEChatBubble *)item.view configureWithText:owner->_text[identifier]
-                                                        user:[owner->_users containsObject:identifier]];
-                item.view.hidden = [owner->_flyingIdentifier isEqual:identifier];
-                return item;
-              }];
   _jump = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:@"arrow.down.circle.fill"
                                               accessibilityDescription:NSLocalizedString(@"Scroll to Bottom", nil)]
                              target:self
@@ -212,16 +195,30 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
 
 - (BOOL)isUserMessageAtIndex:(NSUInteger)index
 {
-  return index < _identifiers.count && [_users containsObject:_identifiers[index]];
+  return [_users containsIndex:index];
+}
+
+- (NSInteger)collectionView:(NSCollectionView *)collection numberOfItemsInSection:(NSInteger)section
+{
+  return _messages.count;
+}
+
+- (NSCollectionViewItem *)collectionView:(NSCollectionView *)collection
+     itemForRepresentedObjectAtIndexPath:(NSIndexPath *)path
+{
+  NSCollectionViewItem *const item = [collection makeItemWithIdentifier:DEChatBubbleIdentifier forIndexPath:path];
+  [(DEChatBubble *)item.view configureWithText:_messages[path.item] user:[self isUserMessageAtIndex:path.item]];
+  item.view.hidden = [_flyingPath isEqual:path];
+  return item;
 }
 
 - (CGFloat)heightForMessageAtIndex:(NSUInteger)index width:(CGFloat)width
 {
-  if (index >= _identifiers.count) {
+  if (index >= _messages.count) {
     return 0;
   }
   const BOOL user = [self isUserMessageAtIndex:index];
-  return NSHeight([DEChatBubble bubbleFrameForText:_text[_identifiers[index]] user:user width:width]) + (user ? 16 : 8);
+  return NSHeight([DEChatBubble bubbleFrameForText:_messages[index] user:user width:width]) + (user ? 16 : 8);
 }
 
 - (CGFloat)_bottomOffset
@@ -274,12 +271,9 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
 {
   [_motion invalidate];
   _motion = nil;
-  if (_flyingIdentifier) {
-    NSIndexPath *const path = [_dataSource indexPathForItemIdentifier:_flyingIdentifier];
-    if (path) {
-      [_collection itemAtIndexPath:path].view.hidden = NO;
-    }
-    _flyingIdentifier = nil;
+  if (_flyingPath) {
+    [_collection itemAtIndexPath:_flyingPath].view.hidden = NO;
+    _flyingPath = nil;
   }
   [_flyingBubble removeFromSuperview];
   _flyingBubble = nil;
@@ -312,28 +306,41 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
   }
   [self layoutSubtreeIfNeeded];
   const BOOL animated =
-    _identifiers.count > 0 && self.window && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    _messages.count > 0 && self.window && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
   const BOOL flight = animated && user && !NSIsEmptyRect(launchRect);
   if (user) {
     [self _interruptMotion:nil];
   }
-  NSUUID *const identifier = [NSUUID UUID];
-  NSIndexPath *const path = [NSIndexPath indexPathForItem:_identifiers.count inSection:0];
-  [_identifiers addObject:identifier];
-  _text[identifier] = text;
-  if (user) {
-    [_users addObject:identifier];
-  }
+  NSIndexPath *const path = [NSIndexPath indexPathForItem:_messages.count inSection:0];
   if (flight) {
-    _flyingIdentifier = identifier;
+    _flyingPath = path;
     _transcriptLayout.inPlaceInsertion = path;
   }
-  NSDiffableDataSourceSnapshot *const snapshot = [_dataSource snapshot];
-  if (snapshot.numberOfSections == 0) {
-    [snapshot appendSectionsWithIdentifiers:@[ @0 ]];
+  void (^const append)(void) = ^{
+    [_messages addObject:text];
+    if (user) {
+      [_users addIndex:path.item];
+    }
+  };
+  if (!self.window) {
+    append();
+    [_collection reloadData];
+  } else if (animated && !flight) {
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+      context.duration = DEChatInsertionDuration;
+      context.allowsImplicitAnimation = YES;
+      context.timingFunction = [CAMediaTimingFunction functionWithControlPoints:0.2:0.75:0.25:1];
+      [_collection
+        performBatchUpdates:^{
+          append();
+          [_collection insertItemsAtIndexPaths:[NSSet setWithObject:path]];
+        }
+          completionHandler:nil];
+    }];
+  } else {
+    append();
+    [_collection insertItemsAtIndexPaths:[NSSet setWithObject:path]];
   }
-  [snapshot appendItemsWithIdentifiers:@[ identifier ]];
-  [_dataSource applySnapshot:snapshot animatingDifferences:animated];
   [_collection layoutSubtreeIfNeeded];
   if (user) {
     [self _scrollToSentMessage:path text:text launchRect:launchRect animated:animated flight:flight];
@@ -390,38 +397,46 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
     }
     bulge = MAX(0, bulge);
     control = NSMakePoint(baseX + normalX * bulge, NSMinY(launch) + dy * 0.61 + dx / length * bulge);
-    _flyingBubble = [[DEChatBubble alloc] initWithFrame:launch];
+    _flyingBubble = [[DEChatBubble alloc] initWithFrame:landing];
+    _flyingBubble.wantsLayer = YES;
     [_flyingBubble configureWithText:text user:YES];
     [self addSubview:_flyingBubble positioned:NSWindowAbove relativeTo:nil];
+    [_flyingBubble layoutSubtreeIfNeeded];
+    CAKeyframeAnimation *const spring = [CAKeyframeAnimation animationWithKeyPath:@"transform"];
+    NSMutableArray<NSValue *> *const offsets = [NSMutableArray array];
+    constexpr NSUInteger samples = 60;
+    for (NSUInteger sample = 0; sample <= samples; sample++) {
+      const CGFloat t = sample == samples ? 1 : DEChatSpring(DEChatInsertionDuration * sample / samples, 0.9, 0.42, 0);
+      const CGFloat u = 1 - t;
+      const CGFloat x = u * u * (NSMinX(launch) - NSMinX(landing)) + 2 * u * t * (control.x - NSMinX(landing));
+      const CGFloat y = u * u * (NSMinY(launch) - NSMinY(landing)) + 2 * u * t * (control.y - NSMinY(landing));
+      [offsets addObject:[NSValue valueWithCATransform3D:CATransform3DMakeTranslation(x, y, 0)]];
+    }
+    spring.values = offsets;
+    spring.duration = DEChatInsertionDuration;
+    [_flyingBubble.layer addAnimation:spring forKey:@"sendFlight"];
   }
   const CFTimeInterval started = CACurrentMediaTime();
   __weak DEDesignChatTranscriptView *const weakSelf = self;
-  _motion = [NSTimer
-    timerWithTimeInterval:1.0 / 60
-                  repeats:YES
-                    block:^(NSTimer *timer) {
-                      DEDesignChatTranscriptView *const owner = weakSelf;
-                      if (!owner) {
-                        [timer invalidate];
-                        return;
-                      }
-                      const CGFloat elapsed = CACurrentMediaTime() - started;
-                      if (elapsed >= 0.6) {
-                        [owner _setOffset:to];
-                        [owner _interruptMotion:nil];
-                        return;
-                      }
-                      const CGFloat scrollProgress = DEChatSpring(elapsed, 0.88, 0.6, 0.5);
-                      [owner _setOffset:from + (to - from) * scrollProgress];
-                      if (flight) {
-                        const CGFloat t = DEChatSpring(elapsed, 0.9, 0.42, 0);
-                        const CGFloat u = 1 - t;
-                        NSRect frame = landing;
-                        frame.origin.x = u * u * NSMinX(launch) + 2 * u * t * control.x + t * t * NSMinX(landing);
-                        frame.origin.y = u * u * NSMinY(launch) + 2 * u * t * control.y + t * t * NSMinY(landing);
-                        owner->_flyingBubble.frame = frame;
-                      }
-                    }];
+  _motion = [NSTimer timerWithTimeInterval:1.0 / 60
+                                   repeats:YES
+                                     block:^(NSTimer *timer) {
+                                       DEDesignChatTranscriptView *const owner = weakSelf;
+                                       if (!owner) {
+                                         [timer invalidate];
+                                         return;
+                                       }
+                                       const CGFloat elapsed = CACurrentMediaTime() - started;
+                                       if (elapsed >= DEChatInsertionDuration) {
+                                         [owner _setOffset:to];
+                                         [owner->_collection layoutSubtreeIfNeeded];
+                                         [owner _interruptMotion:nil];
+                                         return;
+                                       }
+                                       const CGFloat scrollProgress =
+                                         DEChatSpring(elapsed, 0.88, DEChatInsertionDuration, 0.5);
+                                       [owner _setOffset:from + (to - from) * scrollProgress];
+                                     }];
   [NSRunLoop.mainRunLoop addTimer:_motion forMode:NSRunLoopCommonModes];
 }
 

@@ -200,11 +200,12 @@ static NSString *DEDesignChatAPIKey(void)
     _chat = [[DEDesignChat alloc] initWithTransport:transport tool:tool];
   }
   _requestContainerID = editor.currentContainerID;
+  _status.stringValue = NSLocalizedString(@"Working on your design…", nil);
+  [self.view layoutSubtreeIfNeeded];
   [self _addMessage:message user:YES];
   _composer.stringValue = @"";
   _send.enabled = NO;
   _settings.enabled = NO;
-  _status.stringValue = NSLocalizedString(@"Working on your design…", nil);
   [_chat send:message
     completion:^(NSString *reply, NSError *error) {
       DEDesignChatViewController *const controller = weakSelf;
