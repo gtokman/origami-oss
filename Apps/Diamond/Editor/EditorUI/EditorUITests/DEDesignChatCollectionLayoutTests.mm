@@ -3,6 +3,8 @@
 #import <EditorUI/DEDesignChatCollectionLayout.h>
 #import <EditorUI/DEDesignChatTranscriptView.h>
 
+#import "../EditorUI/Controllers/DEDesignChatViewController.h"
+
 @interface DEChatLayoutTestItem : NSCollectionViewItem
 @end
 
@@ -80,6 +82,41 @@
   XCTAssertEqual(slide.alpha, finalAttributes.alpha);
   XCTAssertTrue(NSEqualRects(inPlace.frame, frame));
   XCTAssertTrue(NSEqualRects(finalAttributes.frame, frame));
+}
+
+- (void)testInitialPanelKeepsComposerCompactAndDisplaysGreeting
+{
+  DEDesignChatViewController *const controller = [[DEDesignChatViewController alloc] initWithModelController:nil];
+  NSView *const panel = controller.view;
+  NSWindow *const window = [[NSWindow alloc] initWithContentRect:panel.frame
+                                                       styleMask:NSWindowStyleMaskBorderless
+                                                         backing:NSBackingStoreBuffered
+                                                           defer:NO];
+  [window.contentView addSubview:panel];
+  [window.contentView layoutSubtreeIfNeeded];
+
+  DEDesignChatTranscriptView *transcript = nil;
+  NSVisualEffectView *composer = nil;
+  for (NSView *view in panel.subviews) {
+    if ([view isKindOfClass:DEDesignChatTranscriptView.class]) {
+      transcript = (DEDesignChatTranscriptView *)view;
+    } else if ([view isKindOfClass:NSVisualEffectView.class]) {
+      composer = (NSVisualEffectView *)view;
+    }
+  }
+  XCTAssertNotNil(transcript);
+  XCTAssertNotNil(composer);
+  XCTAssertGreaterThanOrEqual(NSHeight(composer.frame), 42);
+  XCTAssertLessThan(NSHeight(composer.frame), 60);
+  XCTAssertGreaterThan(NSHeight(transcript.frame), NSHeight(panel.frame) * 0.75);
+
+  NSScrollView *const scroll = (NSScrollView *)transcript.subviews.firstObject;
+  NSCollectionView *const collection = (NSCollectionView *)scroll.documentView;
+  XCTAssertEqual([collection numberOfItemsInSection:0], 1);
+  XCTAssertEqual(collection.visibleItems.count, 1U);
+  NSCollectionViewItem *const greeting = collection.visibleItems.firstObject;
+  XCTAssertFalse(greeting.view.hidden);
+  XCTAssertTrue(NSIntersectsRect(greeting.view.frame, collection.visibleRect));
 }
 
 - (void)testReplyAndEarlierBubblesRemainVisibleAfterStatusResizesTranscript

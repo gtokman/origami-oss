@@ -94,7 +94,7 @@ static NSString *DEDesignChatAPIKey(void)
     [_status.topAnchor constraintEqualToAnchor:_transcript.bottomAnchor constant:5],
     [inputBackground.topAnchor constraintEqualToAnchor:_status.bottomAnchor constant:6],
     [inputBackground.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-12],
-    [inputBackground.heightAnchor constraintGreaterThanOrEqualToConstant:42],
+    [inputBackground.heightAnchor constraintEqualToConstant:42],
     [inputRow.leadingAnchor constraintEqualToAnchor:inputBackground.leadingAnchor],
     [inputRow.trailingAnchor constraintEqualToAnchor:inputBackground.trailingAnchor],
     [inputRow.centerYAnchor constraintEqualToAnchor:inputBackground.centerYAnchor],
