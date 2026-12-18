@@ -7,6 +7,9 @@
 #import "DEDesignChatCollectionLayout.h"
 
 static NSString *const DEChatBubbleIdentifier = @"DEDesignChatBubble";
+static NSString *const DEChatThinkingIdentifier = @"DEDesignChatThinking";
+static NSString *const DEChatThinkingPulse = @"typingDotPulse";
+static const CGFloat DEChatThinkingHeight = 50;
 static const CGFloat DEChatBubbleRadius = 22;
 static const CGFloat DEChatTextInset = 13;
 static const CGFloat DEChatTextVerticalInset = 10;
@@ -99,6 +102,98 @@ static const NSTimeInterval DEChatInsertionDuration = 0.6;
 @interface DEChatTranscriptCollection : NSCollectionView
 @end
 
+@interface DEChatThinkingView : NSView
+@end
+
+@implementation DEChatThinkingView {
+  CALayer *_bubble;
+  NSArray<CALayer *> *_dots;
+}
+
+- (BOOL)isFlipped
+{
+  return YES;
+}
+
+- (instancetype)initWithFrame:(NSRect)frame
+{
+  self = [super initWithFrame:frame];
+  if (self) {
+    self.wantsLayer = YES;
+    [self setAccessibilityElement:YES];
+    [self setAccessibilityRole:NSAccessibilityStaticTextRole];
+    [self setAccessibilityLabel:NSLocalizedString(@"Thinking…", nil)];
+    _bubble = [CALayer layer];
+    _bubble.cornerRadius = 20;
+    _bubble.cornerCurve = kCACornerCurveContinuous;
+    [self.layer addSublayer:_bubble];
+    _dots = @[ [CALayer layer], [CALayer layer], [CALayer layer] ];
+    for (CALayer *dot in _dots) {
+      dot.cornerRadius = 4;
+      [_bubble addSublayer:dot];
+    }
+  }
+  return self;
+}
+
+- (void)layout
+{
+  [super layout];
+  [CATransaction begin];
+  [CATransaction setDisableActions:YES];
+  _bubble.frame = NSMakeRect(16, 4, 67, 42);
+  [self.effectiveAppearance performAsCurrentDrawingAppearance:^{
+    _bubble.backgroundColor = NSColor.quaternaryLabelColor.CGColor;
+    for (NSUInteger i = 0; i < _dots.count; i++) {
+      CALayer *const dot = _dots[i];
+      dot.frame = NSMakeRect(17.5 + i * 12, 17, 8, 8);
+      dot.backgroundColor = NSColor.secondaryLabelColor.CGColor;
+    }
+  }];
+  [CATransaction commit];
+}
+
+- (void)viewDidChangeEffectiveAppearance
+{
+  [super viewDidChangeEffectiveAppearance];
+  self.needsLayout = YES;
+}
+
+- (void)viewDidMoveToWindow
+{
+  [super viewDidMoveToWindow];
+  const BOOL animating = self.window && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+  const CFTimeInterval started = CACurrentMediaTime();
+  for (NSUInteger i = 0; i < _dots.count; i++) {
+    CALayer *const dot = _dots[i];
+    [dot removeAnimationForKey:DEChatThinkingPulse];
+    dot.opacity = animating ? 0.3 : 1;
+    if (animating) {
+      CAKeyframeAnimation *const pulse = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+      pulse.values = @[ @0.3, @1, @0.3 ];
+      pulse.keyTimes = @[ @0, @0.5, @1 ];
+      CAMediaTimingFunction *const ease = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+      pulse.timingFunctions = @[ ease, ease ];
+      pulse.duration = 1.2;
+      pulse.beginTime = [dot convertTime:started fromLayer:nil] + i * 0.2;
+      pulse.repeatCount = HUGE_VALF;
+      [dot addAnimation:pulse forKey:DEChatThinkingPulse];
+    }
+  }
+}
+
+@end
+
+@interface DEChatThinkingItem : NSCollectionViewItem
+@end
+
+@implementation DEChatThinkingItem
+- (void)loadView
+{
+  self.view = [DEChatThinkingView new];
+}
+@end
+
 @implementation DEChatTranscriptCollection
 - (BOOL)isFlipped
 {
@@ -124,6 +219,7 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
   DEDesignChatCollectionLayout *_transcriptLayout;
   NSMutableArray<NSString *> *_messages;
   NSMutableIndexSet *_users;
+  BOOL _thinking;
   NSButton *_jump;
   BOOL _jumpVisible;
   NSTimer *_motion;
@@ -157,6 +253,7 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
   _transcriptLayout.provider = self;
   _collection.collectionViewLayout = _transcriptLayout;
   [_collection registerClass:DEChatTranscriptItem.class forItemWithIdentifier:DEChatBubbleIdentifier];
+  [_collection registerClass:DEChatThinkingItem.class forItemWithIdentifier:DEChatThinkingIdentifier];
   _collection.dataSource = self;
   _scroll.documentView = _collection;
   _scroll.contentView.postsBoundsChangedNotifications = YES;
@@ -200,12 +297,15 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
 
 - (NSInteger)collectionView:(NSCollectionView *)collection numberOfItemsInSection:(NSInteger)section
 {
-  return _messages.count;
+  return _messages.count + _thinking;
 }
 
 - (NSCollectionViewItem *)collectionView:(NSCollectionView *)collection
      itemForRepresentedObjectAtIndexPath:(NSIndexPath *)path
 {
+  if (_thinking && path.item == _messages.count) {
+    return [collection makeItemWithIdentifier:DEChatThinkingIdentifier forIndexPath:path];
+  }
   NSCollectionViewItem *const item = [collection makeItemWithIdentifier:DEChatBubbleIdentifier forIndexPath:path];
   [(DEChatBubble *)item.view configureWithText:_messages[path.item] user:[self isUserMessageAtIndex:path.item]];
   item.view.hidden = [_flyingPath isEqual:path];
@@ -215,7 +315,7 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
 - (CGFloat)heightForMessageAtIndex:(NSUInteger)index width:(CGFloat)width
 {
   if (index >= _messages.count) {
-    return 0;
+    return _thinking && index == _messages.count ? DEChatThinkingHeight : 0;
   }
   const BOOL user = [self isUserMessageAtIndex:index];
   return NSHeight([DEChatBubble bubbleFrameForText:_messages[index] user:user width:width]) + (user ? 16 : 8);
@@ -299,6 +399,38 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
   }];
 }
 
+- (void)showThinking
+{
+  if (_thinking || ![self isUserMessageAtIndex:_messages.count - 1]) {
+    return;
+  }
+  _thinking = YES;
+  if (self.window) {
+    NSIndexPath *const path = [NSIndexPath indexPathForItem:_messages.count inSection:0];
+    [_collection insertItemsAtIndexPaths:[NSSet setWithObject:path]];
+  } else {
+    [_collection reloadData];
+  }
+  [_collection layoutSubtreeIfNeeded];
+  [self _updateJumpVisibility:nil];
+}
+
+- (void)dismissThinking
+{
+  if (!_thinking) {
+    return;
+  }
+  _thinking = NO;
+  if (self.window) {
+    NSIndexPath *const path = [NSIndexPath indexPathForItem:_messages.count inSection:0];
+    [_collection deleteItemsAtIndexPaths:[NSSet setWithObject:path]];
+  } else {
+    [_collection reloadData];
+  }
+  [_collection layoutSubtreeIfNeeded];
+  [self _updateJumpVisibility:nil];
+}
+
 - (void)appendMessage:(NSString *)text user:(BOOL)user launchRectInWindow:(NSRect)launchRect
 {
   if (!text.length) {
@@ -309,14 +441,17 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
     _messages.count > 0 && self.window && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
   const BOOL flight = animated && user && !NSIsEmptyRect(launchRect);
   if (user) {
+    [self dismissThinking];
     [self _interruptMotion:nil];
   }
+  const BOOL replacesThinking = !user && _thinking;
   NSIndexPath *const path = [NSIndexPath indexPathForItem:_messages.count inSection:0];
   if (flight) {
     _flyingPath = path;
     _transcriptLayout.inPlaceInsertion = path;
   }
   void (^const append)(void) = ^{
+    _thinking = NO;
     [_messages addObject:text];
     if (user) {
       [_users addIndex:path.item];
@@ -333,13 +468,20 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
       [_collection
         performBatchUpdates:^{
           append();
+          if (replacesThinking) {
+            [_collection deleteItemsAtIndexPaths:[NSSet setWithObject:path]];
+          }
           [_collection insertItemsAtIndexPaths:[NSSet setWithObject:path]];
         }
           completionHandler:nil];
     }];
   } else {
     append();
-    [_collection insertItemsAtIndexPaths:[NSSet setWithObject:path]];
+    if (replacesThinking) {
+      [_collection reloadItemsAtIndexPaths:[NSSet setWithObject:path]];
+    } else {
+      [_collection insertItemsAtIndexPaths:[NSSet setWithObject:path]];
+    }
   }
   [_collection layoutSubtreeIfNeeded];
   if (user) {

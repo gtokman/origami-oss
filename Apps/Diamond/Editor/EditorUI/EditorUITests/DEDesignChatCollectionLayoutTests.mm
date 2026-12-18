@@ -202,6 +202,68 @@
   XCTAssertEqualWithAccuracy(NSMinY(layout.initialReplyFrame), NSMaxY(collection.visibleRect) + 100, 1);
 }
 
+- (void)testThinkingRowIsReplacedByAnAnimatedReply
+{
+  DEDesignChatTranscriptView *const transcript =
+    [[DEDesignChatTranscriptView alloc] initWithFrame:NSMakeRect(0, 0, 320, 380)];
+  NSWindow *const window = [[NSWindow alloc] initWithContentRect:transcript.frame
+                                                       styleMask:NSWindowStyleMaskBorderless
+                                                         backing:NSBackingStoreBuffered
+                                                           defer:NO];
+  [window.contentView addSubview:transcript];
+  NSCollectionView *const collection =
+    (NSCollectionView *)[(NSScrollView *)transcript.subviews.firstObject documentView];
+  DEChatRecordingLayout *const layout = [DEChatRecordingLayout new];
+  layout.provider = (id<DEDesignChatCollectionLayoutProvider>)transcript;
+  collection.collectionViewLayout = layout;
+  [transcript appendMessage:@"Make a card." user:YES launchRectInWindow:NSZeroRect];
+
+  [transcript showThinking];
+  [transcript showThinking];
+  NSIndexPath *const responsePath = [NSIndexPath indexPathForItem:1 inSection:0];
+  XCTAssertEqual([collection numberOfItemsInSection:0], 2);
+  NSCollectionViewItem *const thinking = [collection itemAtIndexPath:responsePath];
+  XCTAssertNotNil(thinking);
+  XCTAssertEqualObjects(thinking.identifier, @"DEDesignChatThinking");
+  const NSRect placeholderFrame = [layout layoutAttributesForItemAtIndexPath:responsePath].frame;
+  const NSRect promptFrame =
+    [layout layoutAttributesForItemAtIndexPath:[NSIndexPath indexPathForItem:0 inSection:0]].frame;
+  XCTAssertGreaterThan(NSMinY(placeholderFrame), NSMaxY(promptFrame));
+  XCTAssertTrue(NSIntersectsRect(placeholderFrame, collection.visibleRect));
+
+  [transcript
+         appendMessage:@"The card is ready.\nTap it to fade.\nTap again to restore it.\nYou can edit it in the graph."
+                  user:NO
+    launchRectInWindow:NSZeroRect];
+  if (!NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+    XCTAssertTrue(layout.allowsImplicitAnimation);
+    XCTAssertEqualWithAccuracy(NSMinY(layout.initialReplyFrame), NSMaxY(collection.visibleRect) + 100, 1);
+  }
+  const NSRect replyFrame = [layout layoutAttributesForItemAtIndexPath:responsePath].frame;
+  XCTAssertEqual(NSMinY(replyFrame), NSMinY(placeholderFrame));
+  XCTAssertGreaterThan(NSHeight(replyFrame), NSHeight(placeholderFrame));
+  XCTestExpectation *const replaced = [self expectationWithDescription:@"The reply replaces the pending row"];
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 800 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    XCTAssertEqual([collection numberOfItemsInSection:0], 2);
+    XCTAssertEqualObjects([collection itemAtIndexPath:responsePath].identifier, @"DEDesignChatBubble");
+    [replaced fulfill];
+  });
+  [self waitForExpectationsWithTimeout:3 handler:nil];
+}
+
+- (void)testThinkingRowCanBeDismissedWithoutAReply
+{
+  DEDesignChatTranscriptView *const transcript =
+    [[DEDesignChatTranscriptView alloc] initWithFrame:NSMakeRect(0, 0, 320, 380)];
+  [transcript appendMessage:@"Make a card." user:YES launchRectInWindow:NSZeroRect];
+  NSCollectionView *const collection =
+    (NSCollectionView *)[(NSScrollView *)transcript.subviews.firstObject documentView];
+  [transcript showThinking];
+  XCTAssertEqual([collection numberOfItemsInSection:0], 2);
+  [transcript dismissThinking];
+  XCTAssertEqual([collection numberOfItemsInSection:0], 1);
+}
+
 - (void)testSendFlightStartsAtComposerAndHandsOffAtAnchor
 {
   if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {

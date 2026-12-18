@@ -106,6 +106,7 @@ static NSString *DEDesignChatAPIKey(void)
 - (void)invalidate
 {
   [_chat cancel];
+  [_transcript dismissThinking];
   _modelController = nil;
   _requestContainerID = DEIdentifierInvalid;
 }
@@ -200,9 +201,10 @@ static NSString *DEDesignChatAPIKey(void)
     _chat = [[DEDesignChat alloc] initWithTransport:transport tool:tool];
   }
   _requestContainerID = editor.currentContainerID;
-  _status.stringValue = NSLocalizedString(@"Working on your design…", nil);
+  _status.stringValue = @"";
   [self.view layoutSubtreeIfNeeded];
   [self _addMessage:message user:YES];
+  [_transcript showThinking];
   _composer.stringValue = @"";
   _send.enabled = NO;
   _settings.enabled = NO;
@@ -213,10 +215,14 @@ static NSString *DEDesignChatAPIKey(void)
         return;
       }
       controller->_requestContainerID = DEIdentifierInvalid;
-      controller->_status.stringValue = @"";
       controller->_settings.enabled = YES;
       controller->_send.enabled = YES;
-      [controller _addMessage:reply ?: error.localizedDescription user:NO];
+      NSString *const response = reply ?: error.localizedDescription;
+      if (response.length) {
+        [controller _addMessage:response user:NO];
+      } else {
+        [controller->_transcript dismissThinking];
+      }
     }];
 }
 
