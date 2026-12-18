@@ -1,5 +1,7 @@
 #import <XCTest/XCTest.h>
 
+#import <OCMock/OCMock.h>
+
 #import <EditorLib/DEEditor.h>
 #import <EditorLib/DEModelController.h>
 #import <EditorLib/DEPatchViewLayout.h>
@@ -8,6 +10,7 @@
 #import <EditorTestInfra/DERealBuiltinTestCase.h>
 #import <EditorTestInfra/DETestEditor.h>
 #import <EditorTestInfra/DTComposition.h>
+#import <EditorUtils/DEPatchLayoutCoordinator.h>
 #import <EditorUtils/DEUndoManager.h>
 #import <Model/DEComposition.h>
 #import <Model/DEPatchEditorData.h>
@@ -365,6 +368,43 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
     [followUp fulfill];
   });
   [self waitForExpectations:@[ followUp ] timeout:5];
+}
+
+- (void)testRevealsEntireNewGraphBatchIncludingLayerBinding
+{
+  DTComposition composition(1000);
+  NSError *error = nil;
+  DETestEditor *const editor = [DETestEditor editorFromTestComposition:composition test:self error:&error];
+  XCTAssertNotNil(editor, @"%@", error);
+  DEModelController *const model = editor.editor.modelController;
+  DEPatchContainer *const before = model.composition.root;
+  id const coordinator = OCMProtocolMock(@protocol(DEPatchLayoutCoordinator));
+  editor.editor.patchLayoutCoordinator = coordinator;
+  __block NSArray<NSNumber *> *revealed = nil;
+  OCMStub([coordinator revealPatches:[OCMArg any]]).andDo(^(NSInvocation *invocation) {
+    __unsafe_unretained NSArray<NSNumber *> *patches = nil;
+    [invocation getArgument:&patches atIndex:2];
+    revealed = [patches copy];
+  });
+  DEDesignChatTool const tool = DEDesignChatDocumentTools(model, ^{
+    return before.identifier;
+  });
+  XCTestExpectation *const edited = [self expectationWithDescription:@"new graph patches revealed"];
+  tool(@"edit_design", DEChatEdit(@(model.revision)), ^(NSDictionary *result) {
+    XCTAssertNil(result[@"error"], @"%@", result[@"error"]);
+    NSMutableSet<NSNumber *> *const expected = [NSMutableSet set];
+    NSUInteger bindings = 0;
+    for (DEPatchInstance *patch in model.composition.root.patchGraph.patches) {
+      if (!patch.isLayer && ![before.patchGraph findPatchWithIdentifier:patch.identifier]) {
+        [expected addObject:@(patch.identifier)];
+        bindings += patch.isLayerBindingOrCombiner || patch.isLayerOutput;
+      }
+    }
+    XCTAssertEqual(bindings, 1U);
+    XCTAssertEqualObjects([NSSet setWithArray:revealed ?: @[]], expected);
+    [edited fulfill];
+  });
+  [self waitForExpectations:@[ edited ] timeout:5];
 }
 
 - (void)testFadingCardRendersAtFullOpacityBeforeAnyTap

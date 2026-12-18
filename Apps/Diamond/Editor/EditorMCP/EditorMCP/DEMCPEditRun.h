@@ -79,6 +79,7 @@ D_INIT_AND_NEW_UNAVAILABLE
 - (nullable NSString *)placeNewNodesInContainer:(DEPatchContainer *)container
                                           since:(DEPatchContainer *)before
                                          anchor:(CGPoint)anchor;
+- (void)revealNewNodesInContainer:(DEPatchContainer *)container since:(DEPatchContainer *)before;
 
 /// The static values of the ports in `container`, as they are now.
 - (NSDictionary<NSNumber *, DEValue *> *)staticValuesOfContainer:(DEPatchContainer *)container;

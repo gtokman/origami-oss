@@ -374,6 +374,24 @@ static NSString *const kDEMCPNameIdentifierKey = @"identifier";
   return updates.count ? [self insert:[self insertionModelForContainer:[container modelWithUpdates:updates]]] : nil;
 }
 
+- (void)revealNewNodesInContainer:(DEPatchContainer *)container since:(DEPatchContainer *)before
+{
+  id<DEPatchLayoutCoordinator> const layout =
+    [self isContainerOnScreen:container] ? _modelController.editor.patchLayoutCoordinator : nil;
+  if (![layout respondsToSelector:@selector(revealPatches:)]) {
+    return;
+  }
+  NSMutableArray<NSNumber *> *const patches = [NSMutableArray array];
+  for (DEPatchInstance *patch in container.patchGraph.patches) {
+    if (!patch.isLayer && !patch.editorData.hidden && ![before.patchGraph findPatchWithIdentifier:patch.identifier]) {
+      [patches addObject:@(patch.identifier)];
+    }
+  }
+  if (patches.count) {
+    [layout revealPatches:patches];
+  }
+}
+
 - (NSDictionary<NSNumber *, DEValue *> *)staticValuesOfContainer:(DEPatchContainer *)container
 {
   return [_modelController staticPortValuesForContainer:container];

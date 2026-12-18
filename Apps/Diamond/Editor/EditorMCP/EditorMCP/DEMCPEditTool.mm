@@ -787,6 +787,12 @@ static NSArray<NSDictionary<NSString *, id> *> *_diagnostics(DEMCPEditRun *run, 
   }
 
   NSMutableDictionary<NSString *, id> *const result = [NSMutableDictionary dictionary];
+  if (beforePlacement) {
+    DEPatchContainer *const after = [run containerNamed:callContainer].value;
+    if (after) {
+      [run revealNewNodesInContainer:after since:beforePlacement];
+    }
+  }
   result[@"revision"] = @(modelController.revision);
   result[@"created"] = [run createdNames];
   if (run.createdComponents.count > 0) {

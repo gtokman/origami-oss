@@ -1855,6 +1855,39 @@ static std::vector<NotificationSelector> _windowObservations()
   [NSAnimationContext endGrouping];
 }
 
+- (void)revealPatches:(NSArray<NSNumber *> *)patches
+{
+  if (self.hiddenOrHasHiddenAncestor || !self.window) {
+    return;
+  }
+  [self layoutSubtreeIfNeeded];
+  CGRect bounds = CGRectNull;
+  for (NSNumber *identifier in patches) {
+    DEPatchViewLayout *const layout = _patchLayouts[identifier.deIdentifierValue];
+    if (layout && !CGRectIsEmpty(layout.frame)) {
+      bounds = CGRectUnion(bounds, layout.frame);
+    }
+  }
+  const CGRect viewport = [self uncoveredScrollRect];
+  if (CGRectIsEmpty(bounds) || CGRectIsEmpty(viewport)) {
+    return;
+  }
+  const CGPoint origin = _scrollView.documentVisibleRect.origin;
+  if (CGRectContainsRect(CGRectOffset(viewport, origin.x, origin.y), bounds)) {
+    return;
+  }
+  bounds = CGRectInset(bounds, -12, -12);
+  const CGFloat fitScale =
+    MIN(CGRectGetWidth(viewport) / CGRectGetWidth(bounds), CGRectGetHeight(viewport) / CGRectGetHeight(bounds));
+  if (fitScale < 1) {
+    const CGPoint previousOrigin = _contentOrigin;
+    [self magnifyAndNotifyScrollContainer:MAX(_scrollView.minMagnification, self.magnification * fitScale)];
+    [self layoutSubtreeIfNeeded];
+    bounds = CGRectOffset(bounds, previousOrigin.x - _contentOrigin.x, previousOrigin.y - _contentOrigin.y);
+  }
+  [self ensureRectIsVisibleAndCenter:bounds];
+}
+
 - (void)ensureRectIsVisible:(CGRect)targetRect
 {
   CGRect visibleRect = _scrollView.documentVisibleRect;
