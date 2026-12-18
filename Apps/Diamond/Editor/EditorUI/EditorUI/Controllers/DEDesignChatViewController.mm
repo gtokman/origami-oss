@@ -1,4 +1,5 @@
 #import "DEDesignChatViewController.h"
+#import "DEDesignChatTranscriptView.h"
 
 #import <QuartzCore/QuartzCore.h>
 
@@ -14,24 +15,11 @@ static NSString *DEDesignChatAPIKey(void)
   return key.length ? key : NSProcessInfo.processInfo.environment[@"AI_GATEWAY_API_KEY"];
 }
 
-@interface DEDesignChatTranscriptView : NSView
-@end
-
-@implementation DEDesignChatTranscriptView
-
-- (BOOL)isFlipped
-{
-  return YES;
-}
-
-@end
-
 @implementation DEDesignChatViewController {
   DEDesignChat *_chat;
   __weak DEModelController *_modelController;
   DEIdentifier _requestContainerID;
-  NSScrollView *_scroll;
-  NSStackView *_messages;
+  DEDesignChatTranscriptView *_transcript;
   NSTextField *_composer;
   NSTextField *_status;
   NSButton *_send;
@@ -61,19 +49,7 @@ static NSString *DEDesignChatAPIKey(void)
   NSStackView *const header = [NSStackView stackViewWithViews:@[ title, _settings ]];
   [title setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
   [_settings setContentHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
-  _scroll = [NSScrollView new];
-  _scroll.drawsBackground = NO;
-  _scroll.hasVerticalScroller = YES;
-  _scroll.autohidesScrollers = YES;
-  DEDesignChatTranscriptView *const transcript = [DEDesignChatTranscriptView new];
-  transcript.translatesAutoresizingMaskIntoConstraints = NO;
-  _scroll.documentView = transcript;
-  _messages = [NSStackView new];
-  _messages.orientation = NSUserInterfaceLayoutOrientationVertical;
-  _messages.alignment = NSLayoutAttributeLeading;
-  _messages.spacing = 12;
-  _messages.translatesAutoresizingMaskIntoConstraints = NO;
-  [transcript addSubview:_messages];
+  _transcript = [DEDesignChatTranscriptView new];
   _composer = [NSTextField textFieldWithString:@""];
   _composer.placeholderString = NSLocalizedString(@"Ask for a design change…", nil);
   _composer.bezeled = NO;
@@ -104,7 +80,7 @@ static NSString *DEDesignChatAPIKey(void)
   _status.textColor = NSColor.secondaryLabelColor;
   _status.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
   _status.lineBreakMode = NSLineBreakByTruncatingTail;
-  for (NSView *view in @[ header, _scroll, _status, inputBackground ]) {
+  for (NSView *view in @[ header, _transcript, _status, inputBackground ]) {
     view.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:view];
     [NSLayoutConstraint activateConstraints:@[
@@ -114,21 +90,14 @@ static NSString *DEDesignChatAPIKey(void)
   }
   [NSLayoutConstraint activateConstraints:@[
     [header.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:10],
-    [_scroll.topAnchor constraintEqualToAnchor:header.bottomAnchor constant:8],
-    [_status.topAnchor constraintEqualToAnchor:_scroll.bottomAnchor constant:5],
+    [_transcript.topAnchor constraintEqualToAnchor:header.bottomAnchor constant:8],
+    [_status.topAnchor constraintEqualToAnchor:_transcript.bottomAnchor constant:5],
     [inputBackground.topAnchor constraintEqualToAnchor:_status.bottomAnchor constant:6],
     [inputBackground.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-12],
     [inputBackground.heightAnchor constraintGreaterThanOrEqualToConstant:42],
     [inputRow.leadingAnchor constraintEqualToAnchor:inputBackground.leadingAnchor],
     [inputRow.trailingAnchor constraintEqualToAnchor:inputBackground.trailingAnchor],
     [inputRow.centerYAnchor constraintEqualToAnchor:inputBackground.centerYAnchor],
-    [transcript.topAnchor constraintEqualToAnchor:_scroll.contentView.topAnchor],
-    [transcript.leadingAnchor constraintEqualToAnchor:_scroll.contentView.leadingAnchor],
-    [transcript.widthAnchor constraintEqualToAnchor:_scroll.contentView.widthAnchor],
-    [_messages.topAnchor constraintEqualToAnchor:transcript.topAnchor constant:8],
-    [_messages.leadingAnchor constraintEqualToAnchor:transcript.leadingAnchor],
-    [_messages.trailingAnchor constraintEqualToAnchor:transcript.trailingAnchor],
-    [_messages.bottomAnchor constraintEqualToAnchor:transcript.bottomAnchor constant:-8],
   ]];
   [self _addMessage:NSLocalizedString(@"What would you like to make? Try “Make a card that fades on tap.”", nil)
                user:NO];
@@ -148,47 +117,19 @@ static NSString *DEDesignChatAPIKey(void)
 
 - (void)_addMessage:(NSString *)message user:(BOOL)user
 {
-  NSView *const row = [NSView new];
-  NSBox *const bubble = [NSBox new];
-  bubble.boxType = NSBoxCustom;
-  bubble.borderWidth = 0;
-  bubble.cornerRadius = 22;
-  bubble.contentViewMargins = NSZeroSize;
-  bubble.fillColor = user
-    ? [NSColor colorWithDisplayP3Red:26.0 / 255 green:26.0 / 255 blue:26.0 / 255 alpha:1]
-    : [NSColor colorWithName:nil
-             dynamicProvider:^NSColor *(NSAppearance *appearance) {
-               BOOL const dark =
-                 [[appearance bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]]
-                   isEqualToString:NSAppearanceNameDarkAqua];
-               return [NSColor colorWithDisplayP3Red:(dark ? 38.0 : 233.0) / 255
-                                               green:(dark ? 38.0 : 233.0) / 255
-                                                blue:(dark ? 41.0 : 234.0) / 255
-                                               alpha:1];
-             }];
-  NSTextField *const label = [NSTextField wrappingLabelWithString:message];
-  label.selectable = YES;
-  label.textColor = user ? NSColor.whiteColor : NSColor.labelColor;
-  bubble.translatesAutoresizingMaskIntoConstraints = NO;
-  label.translatesAutoresizingMaskIntoConstraints = NO;
-  [row addSubview:bubble];
-  [bubble.contentView addSubview:label];
-  [_messages addArrangedSubview:row];
-  [NSLayoutConstraint activateConstraints:@[
-    [row.widthAnchor constraintEqualToAnchor:_messages.widthAnchor],
-    [bubble.topAnchor constraintEqualToAnchor:row.topAnchor],
-    [bubble.bottomAnchor constraintEqualToAnchor:row.bottomAnchor],
-    [bubble.widthAnchor constraintLessThanOrEqualToAnchor:row.widthAnchor multiplier:0.92],
-    user ? [bubble.trailingAnchor constraintEqualToAnchor:row.trailingAnchor]
-         : [bubble.leadingAnchor constraintEqualToAnchor:row.leadingAnchor],
-    [label.topAnchor constraintEqualToAnchor:bubble.contentView.topAnchor constant:10],
-    [label.bottomAnchor constraintEqualToAnchor:bubble.contentView.bottomAnchor constant:-10],
-    [label.leadingAnchor constraintEqualToAnchor:bubble.contentView.leadingAnchor constant:13],
-    [label.trailingAnchor constraintEqualToAnchor:bubble.contentView.trailingAnchor constant:-13],
-  ]];
-  [_scroll layoutSubtreeIfNeeded];
-  [_scroll.documentView
-    scrollPoint:NSMakePoint(0, MAX(0, NSHeight(_scroll.documentView.bounds) - NSHeight(_scroll.contentView.bounds)))];
+  NSRect launch = NSZeroRect;
+  if (user && _composer.window) {
+    NSTextView *const editor = (NSTextView *)_composer.currentEditor;
+    if (editor) {
+      launch = [_composer.window convertRectFromScreen:[editor firstRectForCharacterRange:NSMakeRange(0, 0)
+                                                                              actualRange:NULL]];
+      launch.size.width = MAX(1, launch.size.width);
+    }
+    if (NSIsEmptyRect(launch)) {
+      launch = [_composer convertRect:[_composer.cell drawingRectForBounds:_composer.bounds] toView:nil];
+    }
+  }
+  [_transcript appendMessage:message user:user launchRectInWindow:launch];
 }
 
 - (void)_configureKey:(id)sender
@@ -259,11 +200,11 @@ static NSString *DEDesignChatAPIKey(void)
     _chat = [[DEDesignChat alloc] initWithTransport:transport tool:tool];
   }
   _requestContainerID = editor.currentContainerID;
+  [self _addMessage:message user:YES];
   _composer.stringValue = @"";
   _send.enabled = NO;
   _settings.enabled = NO;
   _status.stringValue = NSLocalizedString(@"Working on your design…", nil);
-  [self _addMessage:message user:YES];
   [_chat send:message
     completion:^(NSString *reply, NSError *error) {
       DEDesignChatViewController *const controller = weakSelf;

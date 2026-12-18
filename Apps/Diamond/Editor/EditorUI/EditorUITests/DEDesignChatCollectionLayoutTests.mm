@@ -1,0 +1,117 @@
+#import <XCTest/XCTest.h>
+
+#import <EditorUI/DEDesignChatCollectionLayout.h>
+#import <EditorUI/DEDesignChatTranscriptView.h>
+
+@interface DEChatLayoutTestItem : NSCollectionViewItem
+@end
+
+@implementation DEChatLayoutTestItem
+- (void)loadView
+{
+  self.view = [NSView new];
+}
+@end
+
+@interface DEDesignChatCollectionLayoutTests : XCTestCase <DEDesignChatCollectionLayoutProvider>
+@property (nonatomic) CGFloat updatedHeight;
+@property (nonatomic) NSUInteger measureCount;
+@end
+
+@implementation DEDesignChatCollectionLayoutTests
+
+- (BOOL)isUserMessageAtIndex:(NSUInteger)index
+{
+  return index == 2;
+}
+
+- (CGFloat)heightForMessageAtIndex:(NSUInteger)index width:(CGFloat)width
+{
+  self.measureCount++;
+  return index == 3 && self.updatedHeight ? self.updatedHeight : 20 + 10 * index;
+}
+
+- (void)testFramesAndLastUserAnchor
+{
+  NSScrollView *const scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 320, 200)];
+  NSCollectionView *const collection = [[NSCollectionView alloc] initWithFrame:scroll.bounds];
+  DEDesignChatCollectionLayout *const layout = [DEDesignChatCollectionLayout new];
+  layout.provider = self;
+  collection.collectionViewLayout = layout;
+  scroll.documentView = collection;
+  [collection registerClass:DEChatLayoutTestItem.class forItemWithIdentifier:@"message"];
+  NSCollectionViewDiffableDataSource *const dataSource = [[NSCollectionViewDiffableDataSource alloc]
+    initWithCollectionView:collection
+              itemProvider:^NSCollectionViewItem *(NSCollectionView *view, NSIndexPath *path, NSNumber *identifier) {
+                return [view makeItemWithIdentifier:@"message" forIndexPath:path];
+              }];
+  NSDiffableDataSourceSnapshot *const snapshot = [NSDiffableDataSourceSnapshot new];
+  [snapshot appendSectionsWithIdentifiers:@[ @0 ]];
+  [snapshot appendItemsWithIdentifiers:@[ @0, @1, @2, @3 ]];
+  [dataSource applySnapshot:snapshot animatingDifferences:NO];
+  [layout prepareLayout];
+  NSIndexPath *const user = [NSIndexPath indexPathForItem:2 inSection:0];
+  NSIndexPath *const answer = [NSIndexPath indexPathForItem:3 inSection:0];
+  XCTAssertTrue(NSEqualRects([layout layoutAttributesForItemAtIndexPath:user].frame, NSMakeRect(0, 66, 320, 40)));
+  XCTAssertTrue(NSEqualRects([layout layoutAttributesForItemAtIndexPath:answer].frame, NSMakeRect(0, 118, 320, 50)));
+  XCTAssertEqual(layout.collectionViewContentSize.height, 266);
+  XCTAssertEqual([layout layoutAttributesForElementsInRect:NSMakeRect(0, 90, 320, 20)].count, 1U);
+
+  self.updatedHeight = 170;
+  self.measureCount = 0;
+  [layout invalidateMessageAtIndexPath:answer];
+  [layout prepareLayout];
+  XCTAssertEqual(self.measureCount, 1U);
+  XCTAssertEqual(layout.collectionViewContentSize.height, 306);
+  XCTAssertEqual(NSHeight([layout layoutAttributesForItemAtIndexPath:answer].frame), 170);
+}
+
+- (void)testInsertedMessageStartsBelowViewportWithoutFading
+{
+  const NSRect frame = NSMakeRect(0, 125, 320, 50);
+  NSCollectionViewLayoutAttributes *const finalAttributes = [NSCollectionViewLayoutAttributes
+    layoutAttributesForItemWithIndexPath:[NSIndexPath indexPathForItem:3 inSection:0]];
+  finalAttributes.frame = frame;
+  NSCollectionViewLayoutAttributes *const slide =
+    [DEDesignChatCollectionLayout initialAttributesForAttributes:finalAttributes viewportBottom:300 slidesIn:YES];
+  NSCollectionViewLayoutAttributes *const inPlace =
+    [DEDesignChatCollectionLayout initialAttributesForAttributes:finalAttributes viewportBottom:300 slidesIn:NO];
+  XCTAssertTrue(NSEqualRects(slide.frame, NSMakeRect(0, 400, 320, 50)));
+  XCTAssertEqual(slide.alpha, finalAttributes.alpha);
+  XCTAssertTrue(NSEqualRects(inPlace.frame, frame));
+  XCTAssertTrue(NSEqualRects(finalAttributes.frame, frame));
+}
+
+- (void)testReplyAndEarlierBubblesRemainVisibleAfterStatusResizesTranscript
+{
+  NSWindow *const window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 320, 330)
+                                                       styleMask:NSWindowStyleMaskBorderless
+                                                         backing:NSBackingStoreBuffered
+                                                           defer:NO];
+  DEDesignChatTranscriptView *const transcript =
+    [[DEDesignChatTranscriptView alloc] initWithFrame:NSMakeRect(0, 0, 320, 300)];
+  [window.contentView addSubview:transcript];
+  [transcript layoutSubtreeIfNeeded];
+  [transcript appendMessage:@"Make a card that fades on tap." user:YES launchRectInWindow:NSZeroRect];
+
+  transcript.frame = NSMakeRect(0, 0, 320, 320);
+  [transcript appendMessage:@"The card now fades out on tap." user:NO launchRectInWindow:NSZeroRect];
+
+  NSScrollView *const scroll = (NSScrollView *)transcript.subviews.firstObject;
+  NSCollectionView *const collection = (NSCollectionView *)scroll.documentView;
+  XCTestExpectation *const replyVisible = [self expectationWithDescription:@"Reply insertion completed"];
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    [window.contentView layoutSubtreeIfNeeded];
+    XCTAssertEqual(collection.visibleItems.count, 2U);
+    for (NSUInteger i = 0; i < 2; i++) {
+      NSCollectionViewItem *const item = [collection itemAtIndexPath:[NSIndexPath indexPathForItem:i inSection:0]];
+      XCTAssertNotNil(item);
+      XCTAssertFalse(item.view.hidden);
+      XCTAssertTrue(NSIntersectsRect(item.view.frame, collection.visibleRect));
+    }
+    [replyVisible fulfill];
+  });
+  [self waitForExpectationsWithTimeout:3 handler:nil];
+}
+
+@end

@@ -1820,6 +1820,8 @@
    "kind": "objc",
    "autoglob": true,
    "srcs": [
+    "Apps/Diamond/Editor/EditorUI/EditorUI/Controllers/DEDesignChatCollectionLayout.mm",
+    "Apps/Diamond/Editor/EditorUI/EditorUI/Controllers/DEDesignChatTranscriptView.mm",
     "Apps/Diamond/Editor/EditorUI/EditorUI/Controllers/DEDesignChatViewController.mm",
     "Apps/Diamond/Editor/EditorUI/EditorUI/Controllers/DEEditorToolbarController.mm",
     "Apps/Diamond/Editor/EditorUI/EditorUI/Controllers/DEEditorViewController.mm",
@@ -1866,6 +1868,8 @@
    ],
    "public_headers": {
     "EditorUI/DEEditorToolbarController.h": "Apps/Diamond/Editor/EditorUI/EditorUI/Controllers/DEEditorToolbarController.h",
+    "EditorUI/DEDesignChatCollectionLayout.h": "Apps/Diamond/Editor/EditorUI/EditorUI/Controllers/DEDesignChatCollectionLayout.h",
+    "EditorUI/DEDesignChatTranscriptView.h": "Apps/Diamond/Editor/EditorUI/EditorUI/Controllers/DEDesignChatTranscriptView.h",
     "EditorUI/DEEditorViewController.h": "Apps/Diamond/Editor/EditorUI/EditorUI/Controllers/DEEditorViewController.h",
     "EditorUI/DEEditorWindow.h": "Apps/Diamond/Editor/EditorUI/EditorUI/Controllers/DEEditorWindow.h",
     "EditorUI/DEEditorWindowController+ChildWindows.h": "Apps/Diamond/Editor/EditorUI/EditorUI/Controllers/DEEditorWindowController+ChildWindows.h",
@@ -9483,7 +9487,8 @@
    "srcs": [
     "Apps/Diamond/Editor/EditorUI/EditorUITests/DEDebugConsoleCommandControllerTest.mm",
     "Apps/Diamond/Editor/EditorUI/EditorUITests/DEDebugConsoleTextViewTests.mm",
-    "Apps/Diamond/Editor/EditorUI/EditorUITests/DEDebugCreateComponentLibraryMakerCommandTests.mm"
+    "Apps/Diamond/Editor/EditorUI/EditorUITests/DEDebugCreateComponentLibraryMakerCommandTests.mm",
+    "Apps/Diamond/Editor/EditorUI/EditorUITests/DEDesignChatCollectionLayoutTests.mm"
    ],
    "cflags": [
     "-Wno-mismatched-tags",
