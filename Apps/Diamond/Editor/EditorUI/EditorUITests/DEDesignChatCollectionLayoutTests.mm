@@ -279,6 +279,7 @@
   [transcript appendMessage:@"What would you like to make?" user:NO launchRectInWindow:NSZeroRect];
   const NSRect launch = [transcript convertRect:NSMakeRect(15, 390, 10, 18) toView:nil];
   [transcript appendMessage:@"Make a card." user:YES launchRectInWindow:launch];
+  [transcript showThinking];
 
   NSView *const flight = transcript.subviews.lastObject;
   CAKeyframeAnimation *const animation = (CAKeyframeAnimation *)[flight.layer animationForKey:@"sendFlight"];
@@ -347,6 +348,42 @@
     [clip scrollToPoint:NSMakePoint(0, bottom - 60)];
     XCTAssertTrue(jump.hidden);
     [reachedBottom fulfill];
+  });
+  [self waitForExpectationsWithTimeout:3 handler:nil];
+}
+
+- (void)testThinkingBelowLongPromptScrollsIntoViewAfterSend
+{
+  DEDesignChatTranscriptView *const transcript =
+    [[DEDesignChatTranscriptView alloc] initWithFrame:NSMakeRect(0, 0, 320, 240)];
+  NSWindow *const window = [[NSWindow alloc] initWithContentRect:transcript.frame
+                                                       styleMask:NSWindowStyleMaskBorderless
+                                                         backing:NSBackingStoreBuffered
+                                                           defer:NO];
+  [window.contentView addSubview:transcript];
+  [transcript appendMessage:@"What would you like to make?" user:NO launchRectInWindow:NSZeroRect];
+  const NSRect launch = [transcript convertRect:NSMakeRect(15, 248, 10, 18) toView:nil];
+  NSString *const prompt = [@"" stringByPaddingToLength:2500
+                                             withString:@"Make a card that fades on tap. "
+                                        startingAtIndex:0];
+  [transcript appendMessage:prompt user:YES launchRectInWindow:launch];
+  NSScrollView *const scroll = (NSScrollView *)transcript.subviews.firstObject;
+  NSCollectionView *const collection = (NSCollectionView *)scroll.documentView;
+  const NSRect before = collection.visibleRect;
+  [transcript showThinking];
+  NSIndexPath *const path = [NSIndexPath indexPathForItem:2 inSection:0];
+  NSCollectionViewLayoutAttributes *const thinking =
+    [collection.collectionViewLayout layoutAttributesForItemAtIndexPath:path];
+  XCTAssertNotNil(thinking);
+  XCTAssertGreaterThanOrEqual(NSMinY(thinking.frame), NSMaxY(before));
+
+  XCTestExpectation *const indicatorVisible = [self expectationWithDescription:@"Thinking is visible after sending"];
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 800 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    NSCollectionViewItem *const item = [collection itemAtIndexPath:path];
+    XCTAssertEqualObjects(item.identifier, @"DEDesignChatThinking");
+    XCTAssertGreaterThan(NSMinY(collection.visibleRect), NSMinY(before));
+    XCTAssertTrue(NSIntersectsRect(item.view.frame, collection.visibleRect));
+    [indicatorVisible fulfill];
   });
   [self waitForExpectationsWithTimeout:3 handler:nil];
 }

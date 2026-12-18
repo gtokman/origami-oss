@@ -399,6 +399,22 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
   }];
 }
 
+- (void)_revealMessageIfBelowViewportAtIndexPath:(NSIndexPath *)path
+{
+  NSCollectionViewLayoutAttributes *const attributes = [_transcriptLayout layoutAttributesForItemAtIndexPath:path];
+  if (attributes && NSMinY(attributes.frame) >= NSMaxY(_collection.visibleRect)) {
+    [self _interruptMotion:nil];
+    [self _setOffset:MIN([self _bottomOffset], NSMinY(attributes.frame))];
+  }
+}
+
+- (void)_revealThinkingIfReady
+{
+  if (_thinking && !_motion) {
+    [self _revealMessageIfBelowViewportAtIndexPath:[NSIndexPath indexPathForItem:_messages.count inSection:0]];
+  }
+}
+
 - (void)showThinking
 {
   if (_thinking || ![self isUserMessageAtIndex:_messages.count - 1]) {
@@ -412,6 +428,7 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
     [_collection reloadData];
   }
   [_collection layoutSubtreeIfNeeded];
+  [self _revealThinkingIfReady];
   [self _updateJumpVisibility:nil];
 }
 
@@ -487,11 +504,7 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
   if (user) {
     [self _scrollToSentMessage:path text:text launchRect:launchRect animated:animated flight:flight];
   } else {
-    NSCollectionViewLayoutAttributes *const reply = [_transcriptLayout layoutAttributesForItemAtIndexPath:path];
-    if (reply && NSMinY(reply.frame) >= NSMaxY(_collection.visibleRect)) {
-      [self _interruptMotion:nil];
-      [self _setOffset:MIN([self _bottomOffset], NSMinY(reply.frame))];
-    }
+    [self _revealMessageIfBelowViewportAtIndexPath:path];
   }
   [self _updateJumpVisibility:nil];
 }
@@ -573,6 +586,7 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
                                          [owner _setOffset:to];
                                          [owner->_collection layoutSubtreeIfNeeded];
                                          [owner _interruptMotion:nil];
+                                         [owner _revealThinkingIfReady];
                                          return;
                                        }
                                        const CGFloat scrollProgress =
