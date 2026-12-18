@@ -335,6 +335,12 @@ static CGFloat DEChatSpring(CGFloat time, CGFloat damping, CGFloat response, CGF
   [_collection layoutSubtreeIfNeeded];
   if (user) {
     [self _scrollToSentMessage:path text:text launchRect:launchRect animated:animated flight:flight];
+  } else {
+    NSCollectionViewLayoutAttributes *const reply = [_transcriptLayout layoutAttributesForItemAtIndexPath:path];
+    if (reply && NSMinY(reply.frame) >= NSMaxY(_collection.visibleRect)) {
+      [self _interruptMotion:nil];
+      [self _setOffset:MIN([self _bottomOffset], NSMinY(reply.frame))];
+    }
   }
   [self _updateJumpVisibility:nil];
 }

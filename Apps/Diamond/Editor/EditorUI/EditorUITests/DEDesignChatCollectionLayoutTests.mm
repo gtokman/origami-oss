@@ -93,15 +93,17 @@
   [window.contentView addSubview:transcript];
   [transcript layoutSubtreeIfNeeded];
   [transcript appendMessage:@"Make a card that fades on tap." user:YES launchRectInWindow:NSZeroRect];
+  NSScrollView *const scroll = (NSScrollView *)transcript.subviews.firstObject;
+  const CGFloat promptOffset = NSMinY(scroll.contentView.bounds);
 
   transcript.frame = NSMakeRect(0, 0, 320, 320);
   [transcript appendMessage:@"The card now fades out on tap." user:NO launchRectInWindow:NSZeroRect];
 
-  NSScrollView *const scroll = (NSScrollView *)transcript.subviews.firstObject;
   NSCollectionView *const collection = (NSCollectionView *)scroll.documentView;
   XCTestExpectation *const replyVisible = [self expectationWithDescription:@"Reply insertion completed"];
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
     [window.contentView layoutSubtreeIfNeeded];
+    XCTAssertEqual(NSMinY(scroll.contentView.bounds), promptOffset);
     XCTAssertEqual(collection.visibleItems.count, 2U);
     for (NSUInteger i = 0; i < 2; i++) {
       NSCollectionViewItem *const item = [collection itemAtIndexPath:[NSIndexPath indexPathForItem:i inSection:0]];
@@ -112,6 +114,28 @@
     [replyVisible fulfill];
   });
   [self waitForExpectationsWithTimeout:3 handler:nil];
+}
+
+- (void)testReplyBelowLongPromptScrollsIntoView
+{
+  DEDesignChatTranscriptView *const transcript =
+    [[DEDesignChatTranscriptView alloc] initWithFrame:NSMakeRect(0, 0, 320, 240)];
+  NSString *const prompt = [@"" stringByPaddingToLength:2500
+                                             withString:@"Make a card that fades on tap. "
+                                        startingAtIndex:0];
+  [transcript appendMessage:prompt user:YES launchRectInWindow:NSZeroRect];
+  NSScrollView *const scroll = (NSScrollView *)transcript.subviews.firstObject;
+  NSCollectionView *const collection = (NSCollectionView *)scroll.documentView;
+  const NSRect before = collection.visibleRect;
+
+  [transcript appendMessage:@"The card now fades out on tap." user:NO launchRectInWindow:NSZeroRect];
+  NSCollectionViewLayoutAttributes *const reply =
+    [collection.collectionViewLayout layoutAttributesForItemAtIndexPath:[NSIndexPath indexPathForItem:1 inSection:0]];
+  XCTAssertNotNil(reply);
+  const CGFloat replyTop = NSMinY(reply.frame);
+  XCTAssertGreaterThanOrEqual(replyTop, NSMaxY(before));
+  XCTAssertLessThanOrEqual(NSMinY(collection.visibleRect), replyTop);
+  XCTAssertGreaterThan(NSMaxY(collection.visibleRect), replyTop);
 }
 
 @end
