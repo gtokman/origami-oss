@@ -12,6 +12,9 @@
 #import <Model/DEPatchGraph.h>
 #import <Model/DEPatchModel+Classifications.h>
 #import <Model/DEPatchModel+Search.h>
+#import <Model/DEPortModel.h>
+#import <Model/DEValue.h>
+#import <diamond/foundation/render_state.h>
 
 static NSDictionary *DEChatPoint(NSString *identifier, NSString *port)
 {
@@ -44,6 +47,8 @@ static NSDictionary *DEChatEdit(NSNumber *revision)
         @"driver" : DEChatPoint(@"$toggle", @"On / Off"),
         @"target" : DEChatPoint(@"$card", @"Opacity"),
         @"type" : @"Progress",
+        @"start" : @1,
+        @"end" : @0,
         @"duration" : @0.4,
         @"curve" : @"Linear"
       },
@@ -78,7 +83,7 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
   XCTAssertEqualObjects(translated[@"revision"], @19);
   XCTAssertEqualObjects(translated[@"description"], @"Fading Card");
   NSArray<NSDictionary *> *const ops = translated[@"operations"];
-  XCTAssertEqual(ops.count, 8U);
+  XCTAssertEqual(ops.count, 10U);
   XCTAssertEqualObjects(ops[0], (@{
                           @"op" : @"add",
                           @"prototype" : @"builtin.layer.rectangle",
@@ -93,7 +98,11 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
     ops[5], (@{@"op" : @"add", @"prototype" : @"builtin.classicAnimation", @"type" : @"Progress", @"as" : @"fade"}));
   XCTAssertEqualObjects(ops[6][@"inputs"],
                         (@{@"Number" : @ {@"from" : @"$toggle.On / Off"}, @"Duration" : @0.4, @"Curve" : @"Linear"}));
-  XCTAssertEqualObjects(ops[7][@"inputs"][@"Opacity"][@"from"], @"$fade.Out[0]");
+  XCTAssertEqualObjects(ops[7][@"prototype"], @"builtin.transition");
+  XCTAssertEqualObjects(ops[7][@"type"], @"Progress");
+  XCTAssertEqualObjects(ops[8][@"inputs"],
+                        (@{@"Progress" : @ {@"from" : @"$fade.Out[0]"}, @"Start" : @1, @"End" : @0}));
+  XCTAssertEqualObjects(ops[9][@"inputs"][@"Opacity"][@"from"], @"$$range-fade.Out[0]");
   NSDictionary *const invalid =
     DEDesignChatEditArguments(@{@"revision" : @19, @"operations" : @[ @{@"op" : @"addAnimation"} ]});
   XCTAssertNotNil(invalid[@"error"]);
@@ -180,6 +189,24 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
     tool(@"edit_design", DEChatEdit(before[@"revision"]), ^(NSDictionary *result) {
       XCTAssertNil(result[@"error"], @"%@", result[@"error"]);
       XCTAssertNotNil(result[@"created"][@"fade"]);
+      DEPatchContainer *const root = model.composition.root;
+      DEPatchInstance *transition = nil;
+      for (DEPatchInstance *patch in root.patchGraph.patches) {
+        if ([patch.prototype isEqualToString:@"builtin.transition"]) {
+          transition = patch;
+          break;
+        }
+      }
+      XCTAssertNotNil(transition);
+      NSDictionary<NSNumber *, DEValue *> *const values = [model staticPortValuesForContainer:root];
+      for (DEPortModel *port in transition.inputs) {
+        if ([port.name isEqualToString:@"Start"]) {
+          XCTAssertEqual([values[@(port.identifier)] floatValue], 1.0);
+        } else if ([port.name isEqualToString:@"End"]) {
+          XCTAssertNotNil(values[@(port.identifier)]);
+          XCTAssertEqual([values[@(port.identifier)] floatValue], 0.0);
+        }
+      }
       tool(@"read_design", @ {}, ^(NSDictionary *after) {
         XCTAssertEqual([after[@"layers"] count], 1U);
         XCTAssertGreaterThanOrEqual([after[@"patches"] count], 3U);
@@ -219,7 +246,8 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
       @"builtin.layer.rectangle",
       @"builtin.layer.interaction",
       @"builtin.switch",
-      @"builtin.classicAnimation"
+      @"builtin.classicAnimation",
+      @"builtin.transition"
     ]];
     NSMutableSet *const positions = [NSMutableSet set];
     NSUInteger bindingCount = 0;
@@ -245,6 +273,35 @@ static NSData *DEChatCall(NSString *callID, NSString *name, NSString *arguments)
     [finished fulfill];
   });
   [self waitForExpectations:@[ finished ] timeout:5];
+}
+
+- (void)testFadingCardRendersAtFullOpacityBeforeAnyTap
+{
+  DTComposition composition(1000);
+  NSError *error = nil;
+  DETestEditor *const editor = [DETestEditor editorFromTestComposition:composition test:self error:&error];
+  XCTAssertNotNil(editor, @"%@", error);
+  DEModelController *const model = editor.editor.modelController;
+  DEDesignChatTool const tool = DEDesignChatDocumentTools(model, ^{
+    return model.composition.root.identifier;
+  });
+  XCTestExpectation *const edited = [self expectationWithDescription:@"fading card edited"];
+  tool(@"edit_design", DEChatEdit(@(model.revision)), ^(NSDictionary *result) {
+    XCTAssertNil(result[@"error"], @"%@", result[@"error"]);
+    [edited fulfill];
+  });
+  [self waitForExpectations:@[ edited ] timeout:5];
+  [editor evaluateAndWaitEditorUpdate:self];
+  for (DEPatchInstance *patch in model.composition.root.patchGraph.patches) {
+    if ([patch.prototype isEqualToString:@"builtin.layer.rectangle"]) {
+      const auto state = [editor getRenderState];
+      const auto &layer = state.getLayerMustCheckIfValid(patch.identifier, 0);
+      XCTAssertTrue(layer.isValid());
+      XCTAssertEqual(diamond::toFloat(layer.opacity), 1.0);
+      return;
+    }
+  }
+  XCTFail(@"The animation did not create a rectangle.");
 }
 
 - (void)testDocumentToolsEditTheRequestedComponentInsteadOfRoot

@@ -102,14 +102,20 @@ NSDictionary<NSString *, id> *DEDesignChatEditArguments(NSDictionary<NSString *,
       NSNumber *const duration = DESafeNumber(operation[@"duration"]);
       NSString *const curve = DEChatString(operation[@"curve"]);
       NSString *const type = DEChatString(operation[@"type"]);
+      id const start = operation[@"start"];
+      id const end = operation[@"end"];
       if (!alias || [alias hasPrefix:@"$"] || [alias containsString:@"."] || !driver || !identifier || !port ||
-          !duration || !std::isfinite(duration.doubleValue) || duration.doubleValue <= 0 || !curve || !type) {
+          !duration || !std::isfinite(duration.doubleValue) || duration.doubleValue <= 0 || !curve || !type || !start ||
+          start == NSNull.null || !end || end == NSNull.null) {
         return DEChatError(
-          @"addAnimation needs an alias, driver, target, type, positive duration and a curve option label.");
+          @"addAnimation needs an alias, driver, target, value type, start and end values, positive duration and a curve option label.");
       }
       NSString *const animation = [@"$" stringByAppendingString:alias];
+      NSString *const transitionAlias = [@"$range-" stringByAppendingString:alias];
+      NSString *const transition = [@"$" stringByAppendingString:transitionAlias];
       NSMutableDictionary *const add =
-        [@ {@"op" : @"add", @"prototype" : @"builtin.classicAnimation", @"type" : type, @"as" : alias} mutableCopy];
+        [@ {@"op" : @"add", @"prototype" : @"builtin.classicAnimation", @"type" : @"Progress", @"as" : alias}
+          mutableCopy];
       add[@"position"] = operation[@"position"];
       [translated addObject:add];
       [translated addObject:@{
@@ -117,7 +123,15 @@ NSDictionary<NSString *, id> *DEDesignChatEditArguments(NSDictionary<NSString *,
         @"id" : animation,
         @"inputs" : @ {@"Number" : @ {@"from" : driver}, @"Duration" : duration, @"Curve" : curve}
       }];
-      [translated addObject:DEChatSet(identifier, port, @ {@"from" : [animation stringByAppendingString:@".Out[0]"]})];
+      [translated
+        addObject:@ {@"op" : @"add", @"prototype" : @"builtin.transition", @"type" : type, @"as" : transitionAlias}];
+      [translated addObject:@{
+        @"op" : @"set",
+        @"id" : transition,
+        @"inputs" :
+          @ {@"Progress" : @ {@"from" : [animation stringByAppendingString:@".Out[0]"]}, @"Start" : start, @"End" : end}
+      }];
+      [translated addObject:DEChatSet(identifier, port, @ {@"from" : [transition stringByAppendingString:@".Out[0]"]})];
     } else {
       return DEChatError(@"Unknown operation. Use addLayer, addPatch, setProperty, connect or addAnimation.");
     }
@@ -324,12 +338,14 @@ static NSArray *DEChatTools(void)
         @"as" : text,
         @"driver" : endpoint,
         @"target" : endpoint,
-        @"type" : text,
+        @"type" : @ {@"type" : @"string", @"description" : @"Transition value type, as listed by describe_patches"},
         @"position" : position,
+        @"start" : @ {@"description" : @"Target's current value at driver progress 0"},
+        @"end" : @ {@"description" : @"Desired target value at driver progress 1"},
         @"duration" : @ {@"type" : @"number", @"exclusiveMinimum" : @0},
         @"curve" : @ {@"type" : @"string", @"description" : @"Curve option label, e.g. Linear"}
       },
-      @[ @"as", @"driver", @"target", @"type", @"duration", @"curve" ])
+      @[ @"as", @"driver", @"target", @"type", @"start", @"end", @"duration", @"curve" ])
   ];
   return @[
     DEChatToolSchema(
@@ -361,12 +377,14 @@ static NSString *const DEChatPrompt =
    "or a parent layer ID, and index 0 is frontmost. Reference a newly added item as $alias. Use ports as the tools show "
    "them. Omit graph position {x,y} to let Origami lay out new nodes; graph positions do not move layers on the canvas. "
    "Use Out[0] for an unnamed first output and Name#n for duplicate names. Values use the Origami JSON types. "
-   "For a fade on tap, wire Interaction Tap to Switch Flip, the Switch to Classic Animation (Progress type), "
-   "and the animated output to the rectangle's layer Opacity. Add an always-visible tap target or leave Interaction's "
+   "addAnimation animates driver progress 0 to 1 and maps it to the target's current value (start) and the desired "
+   "value (end). Read the target's value or use its documented default for new layers. For a fade out on first tap, "
+   "wire Interaction Tap to Switch Flip and use its On / Off output as the addAnimation driver. Use Opacity as the "
+   "target, type Progress, start 1 for a new visible card, and end 0. The Switch starts off, so the card starts visible, "
+   "the first tap fades it out, and the next tap fades it back in. Add an always-visible tap target or leave Interaction's "
    "Layer unset (tap anywhere), because a fully transparent layer cannot receive a tap. "
-   "addAnimation installs the animation and its two wires. "
    "Use one successful edit_design per request so the entire change is one undo. If an edit errors, it did not apply; "
-   "fix the problem and retry. Briefly tell the user what changed and how to try the interaction.";
+   "fix the problem and retry. Describe the actual start state and tap behavior of the applied graph, not your intent.";
 
 static NSError *DEChatFailure(NSString *message)
 {
